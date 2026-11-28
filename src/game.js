@@ -1,0 +1,835 @@
+// Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
+import { makeRng } from './rng.js';
+import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
+import {
+  VW, VH, WORLD_W, FOOT, HOUSES, doorX, houseX,
+  drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, makeFog, drawFog,
+} from './world.js';
+import {
+  makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPerson, drawThing, PLAYER_COLOR, rgb,
+} from './people.js';
+import { makeCopy } from './copies.js';
+import { record, drawNotebook } from './notebook.js';
+import { sfx, setDrone } from './audio.js';
+
+export const NIGHTS = 5;
+const DUSK_LEN = 80;
+const NIGHT_LEN = 32;
+const PLAYER_SPEED = 34;
+const NEAR = 9;
+const PLAYER_SKIN = '#e0be9e';
+
+// ---------------------------------------------------------------- setup
+
+export function createGame(seed) {
+  const G = { mode: 'title', time: 0, seed, firstSeed: seed };
+  newRun(G, seed);
+  G.mode = 'title';
+  return G;
+}
+
+function newRun(G, seed) {
+  G.seed = seed;
+  G.rng = makeRng(seed);
+  G.night = 1;
+  G.neighbours = makeNeighbours(G.rng);
+  G.notebook = {};
+  G.fog = makeFog(G.rng);
+  G.player = { x: doorX(0), facing: 1, moving: false, walkT: 0, stepAcc: 0, h: 15 };
+  G.camX = 0;
+  G.nb = { open: false, page: 0 };
+  G.bubbles = [];
+  G.card = null;
+  G.toast = null;
+  G.confirm = null;
+  G.parts = [];
+  G.stareUntil = 0;
+  G.fakeNote = null;
+  G.notebookLost = false;
+  G.ending = null;
+  G.rings = 0;
+  G.pending = [];
+  G.stats = { found: 0, wrong: 0, opened: 0, noticed: 0 };
+  G.t = 0;
+}
+
+const living = (G) => G.neighbours.filter((n) => n.state === 'real' || n.state === 'copy');
+const copies = (G) => G.neighbours.filter((n) => n.state === 'copy');
+const reals = (G) => G.neighbours.filter((n) => n.state === 'real');
+
+function later(G, delay, fn) { G.pending.push({ at: G.time + delay, fn }); }
+
+function showCard(G, title, lines, opts = {}) {
+  G.card = { title, lines, start: G.time, minT: opts.minT ?? 0.8, maxT: opts.maxT ?? 6, onClose: opts.onClose };
+}
+
+function toast(G, text, dur = 2.6) { G.toast = { text, until: G.time + dur }; }
+
+function say(G, who, text, delay = 0, dur = 2.6) {
+  G.bubbles = G.bubbles.filter((b) => b.who !== who);
+  G.bubbles.push({ who, text, from: G.time + delay, until: G.time + delay + dur });
+}
+
+function resetPositions(G) {
+  for (const n of living(G)) {
+    const o = observed(n);
+    n.x = o.spotX + G.rng.int(-3, 3);
+    n.pause = G.rng.next() * 2;
+    n.dissolve = null;
+  }
+  G.player.x = doorX(0) + 6;
+  G.player.facing = 1;
+  G.bubbles = [];
+  G.confirm = null;
+  G.toast = null;
+  G.parts = G.parts.filter((p) => p.kind === 'puddle');
+}
+
+// ---------------------------------------------------------------- phases
+
+function startDusk(G) {
+  G.mode = 'dusk';
+  G.t = 0;
+  G.notebookLost = false;
+  G.parts = [];
+  resetPositions(G);
+  setDrone(0.5);
+  const met = Object.keys(G.notebook).length;
+  const lines = G.night === 1
+    ? ['SOMETHING COMES UP FROM THE LAKE.', 'GREET YOUR NEIGHBOURS BEFORE DARK.', 'YOUR NOTEBOOK WILL REMEMBER THEM.']
+    : [`${living(G).length} NEIGHBOURS LEFT. ${met < 8 ? 'MEET THE REST.' : 'WATCH THEM.'}`, 'GO HOME BEFORE DARK.'];
+  showCard(G, `DUSK, NIGHT ${G.night}`, lines.concat(['', '[ARROWS] WALK  [E] GREET  [N] NOTEBOOK']));
+}
+
+function startNight(G) {
+  G.mode = 'night';
+  G.t = 0;
+  G.nb.open = false;
+  G.bubbles = [];
+  G.confirm = null;
+  const rng = G.rng;
+  // the lake takes one; every copy already in town takes one more (from night 2)
+  const pool = rng.shuffle(reals(G));
+  const count = Math.min(pool.length, 1 + (G.night >= 2 ? copies(G).length : 0));
+  const victims = pool.slice(0, count);
+  const v = victims[0];
+  const camX = 20;
+  let targetX = 175;
+  let riseX = 112;
+  if (v && doorX(v.home) - camX > 36 && doorX(v.home) - camX < 130) {
+    targetX = doorX(v.home) - 2;
+    riseX = targetX + (rng.chance(0.5) ? 22 : -22);
+  }
+  G.ns = {
+    victims, camX, targetX, riseX, p: 0, fogAmt: 0.3, wipeSeen: 0, noticed: false, freeze: 0,
+    knockAt: G.night >= 2 && rng.chance(0.45) ? 0.72 : null, knock: null, opened: null, scared: false,
+    lightsOff: Array.from({ length: HOUSES }, (_, i) => 0.3 + rng.next() * 0.45), squeakT: 0, rose: false,
+  };
+  setDrone(0.9);
+  showCard(G, `NIGHT ${G.night}`, [
+    'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
+    '[HOLD UP] WIPE THE GLASS', '[HOLD SPACE] WAIT FOR MORNING',
+  ]);
+}
+
+function startMorning(G) {
+  G.mode = 'morning';
+  G.t = 0;
+  for (const v of G.ns.victims) makeCopy(v, G.night, G.rng, G.neighbours);
+  if (G.night === 4 && G.fakeNote === null) {
+    const c = reals(G).filter((n) => G.notebook[n.id]);
+    if (c.length) G.fakeNote = G.rng.pick(c).id;
+  }
+  resetPositions(G);
+  G.rings = copies(G).length;
+  G.lampFail = G.night === NIGHTS ? 35 : null;
+  G.lampToasted = false;
+  G.resolving = false;
+  setDrone(0.45);
+  const c = G.rings;
+  showCard(G, `MORNING ${G.night}`, [
+    `${c === 1 ? 'ONE OF THEM IS' : `${c} OF THEM ARE`} NOT WHO THEY WERE.`,
+    `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
+    G.notebookLost ? 'YOUR NOTEBOOK IS SOAKED THROUGH.' : 'CHECK THEM AGAINST YOUR NOTEBOOK.',
+    '', '[B] RING A BELL  [N] NOTEBOOK',
+  ]);
+}
+
+function endMorning(G) {
+  const c = copies(G).length;
+  const r = reals(G).length;
+  if (c > 0 && c >= r) return startEnding(G, 'hollow');
+  if (G.night >= NIGHTS) return startEnding(G, c === 0 ? 'clear' : 'hollow');
+  G.night++;
+  startDusk(G);
+}
+
+function startEnding(G, kind) {
+  G.mode = 'ending';
+  G.ending = kind;
+  G.t = 0;
+  G.nb.open = false;
+  G.bubbles = [];
+  resetPositions(G);
+  G.player.x = Math.max(60, Math.min(WORLD_W - 100, G.player.x));
+  if (kind === 'hollow') { setDrone(1); sfx.sting(); }
+  if (kind === 'clear') setDrone(0.15, 4);
+  if (kind === 'secret') { setDrone(0.8); sfx.sting(); G.player.h = 16; }
+}
+
+// ---------------------------------------------------------------- update
+
+export function update(G, dt, I) {
+  G.time += dt;
+  for (const p of G.pending.slice()) if (G.time >= p.at) { G.pending.splice(G.pending.indexOf(p), 1); p.fn(); }
+
+  if (G.mode === 'title') {
+    G.t += dt;
+    if (I.pressed.has('enter') || I.pressed.has('e') || I.pressed.has('space')) {
+      newRun(G, G.firstSeed ?? ((Math.random() * 1e9) | 0));
+      G.firstSeed = null;
+      startDusk(G);
+    }
+    return;
+  }
+
+  if (G.card) {
+    const age = G.time - G.card.start;
+    if ((age > G.card.minT && (I.pressed.has('enter') || I.pressed.has('e') || I.pressed.has('space'))) || age > G.card.maxT) {
+      const cb = G.card.onClose;
+      G.card = null;
+      cb && cb();
+    }
+    if (G.mode !== 'ending') return;
+  }
+
+  if (G.mode === 'night') return updateNight(G, dt, I);
+  if (G.mode === 'ending') return updateEnding(G, dt, I);
+
+  // notebook overlay (dusk/morning)
+  if (I.pressed.has('n')) {
+    G.nb.open = !G.nb.open;
+    sfx.page();
+    if (G.nb.open) {
+      const near = nearest(G);
+      if (near) G.nb.page = G.neighbours.slice().sort((a, b) => a.home - b.home).indexOf(near);
+    }
+  }
+  if (G.nb.open) {
+    if (I.pressed.has('left')) { G.nb.page = (G.nb.page + 7) % 8; sfx.page(); }
+    if (I.pressed.has('right')) { G.nb.page = (G.nb.page + 1) % 8; sfx.page(); }
+    if (I.pressed.has('esc')) G.nb.open = false;
+    return; // time stops while you read
+  }
+
+  G.t += dt;
+  updateWorld(G, dt, I);
+  if (G.mode === 'dusk') updateDusk(G, dt, I);
+  else if (G.mode === 'morning') updateMorning(G, dt, I);
+}
+
+function nearest(G) {
+  let best = null;
+  let bd = NEAR;
+  for (const n of living(G)) {
+    if (n.dissolve) continue;
+    const d = Math.abs(n.x - G.player.x);
+    if (d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
+
+const atHome = (G) => Math.abs(G.player.x + 2 - doorX(0)) < 7;
+
+function updateWorld(G, dt, I) {
+  const P = G.player;
+  let dx = 0;
+  if (I.down.has('left')) dx -= 1;
+  if (I.down.has('right')) dx += 1;
+  P.moving = dx !== 0;
+  if (P.moving) {
+    P.facing = dx;
+    P.x = Math.max(4, Math.min(WORLD_W - 10, P.x + dx * PLAYER_SPEED * dt));
+    P.walkT += dt;
+    P.stepAcc += dt;
+    if (P.stepAcc > 0.24) { P.stepAcc = 0; sfx.step(); }
+    if (G.confirm) G.confirm = null;
+  }
+  G.camX = Math.max(0, Math.min(WORLD_W - VW, Math.round(P.x - VW / 2)));
+  const stare = G.time < G.stareUntil;
+  for (const n of living(G)) {
+    if (n.dissolve) continue;
+    const wasX = n.x;
+    updateNeighbour(n, { dt, t: G.t, playerX: P.x, camX: G.camX, stare, rng: G.rng });
+    if (n.tells.has('wet')) wetFx(G, n, dt, wasX);
+  }
+  // parts
+  for (const p of G.parts) {
+    p.life -= dt;
+    if (p.kind === 'drip') { p.y += p.vy * dt; p.vy += 60 * dt; if (p.y >= FOOT) p.life = 0; }
+  }
+  G.parts = G.parts.filter((p) => p.life > 0);
+  // dissolving copies
+  for (const n of G.neighbours) {
+    if (!n.dissolve) continue;
+    n.dissolve.t += dt;
+    if (n.dissolve.t > 1.6) {
+      n.dissolve = null;
+      n.state = 'found';
+      G.parts.push({ kind: 'puddle', x: n.x, life: 9999 });
+    }
+  }
+}
+
+function wetFx(G, n, dt, wasX) {
+  n.dripT = (n.dripT || 0) - dt;
+  if (n.dripT <= 0) {
+    n.dripT = 0.35 + G.rng.next() * 0.4;
+    G.parts.push({ kind: 'drip', x: n.x + G.rng.int(0, 4), y: FOOT - 9, vy: 8, life: 2 });
+    const d = Math.abs(n.x - G.player.x);
+    if (d < 50 && G.rng.chance(0.5)) sfx.drip(1 - d / 50);
+  }
+  if (n.moving) {
+    n.printT = (n.printT || 0) - dt;
+    if (n.printT <= 0) { n.printT = 0.35; G.parts.push({ kind: 'print', x: n.x + (Math.floor(n.walkT * 6) % 2 ? 0 : 3), life: 4 }); }
+  }
+}
+
+function updateDusk(G, dt, I) {
+  const p = G.t / DUSK_LEN;
+  if (p >= 1) {
+    G.confirm = null;
+    showCard(G, 'THE LAMPS ARE LIT', ['YOU HURRY HOME AND LOCK THE DOOR.'], { maxT: 3, onClose: () => startNight(G) });
+    return;
+  }
+  if (p > 0.85 && !G.warned) { G.warned = true; toast(G, "IT'S NEARLY DARK. GO HOME.", 4); }
+  if (p < 0.85) G.warned = false;
+  if (I.pressed.has('e')) {
+    if (G.confirm && G.confirm.type === 'home') { G.confirm = null; sfx.door(); startNight(G); return; }
+    const n = nearest(G);
+    if (n) return greet(G, n, 'EVENING.');
+    if (atHome(G)) {
+      const unmet = living(G).filter((m) => !G.notebook[m.id]).length;
+      G.confirm = { type: 'home', text: unmet ? `${unmet} NOT MET. GO IN? [E] YES` : 'GO IN FOR THE NIGHT? [E] YES' };
+    }
+  }
+}
+
+function greet(G, n, words) {
+  G.player.facing = n.x >= G.player.x ? 1 : -1;
+  say(G, 'player', words, 0, 0.75);
+  const reply = n.tells.has('echo') ? words : n.line;
+  say(G, n.id, reply, 0.7, 3);
+  if (n.tells.has('echo')) later(G, 0.7, () => sfx.drip(0.6));
+  if (G.mode === 'dusk' && !G.notebookLost) {
+    if (record(G.notebook, n, observed(n))) later(G, 1.2, () => { toast(G, `${n.name} NOTED IN YOUR BOOK. [N]`); sfx.page(); });
+  }
+}
+
+function updateMorning(G, dt, I) {
+  if (G.lampFail !== null && G.t > G.lampFail && !G.lampToasted) {
+    G.lampToasted = true;
+    toast(G, 'THE LAMP GUTTERS OUT.', 3);
+    sfx.sting();
+  }
+  if (G.rings === 0 || G.resolving) {
+    if (I.pressed.has('b')) toast(G, 'THE BELL IS QUIET UNTIL TOMORROW.');
+  }
+  if (I.pressed.has('esc')) G.confirm = null;
+  if (I.pressed.has('b') && G.rings > 0 && !G.resolving) {
+    if (G.confirm && G.confirm.type === 'ring') return ring(G, G.confirm.n);
+    const n = nearest(G);
+    if (n) G.confirm = { type: 'ring', n, text: `RING FOR ${n.name}? [B] YES [ESC] NO` };
+    else toast(G, 'STAND NEXT TO SOMEONE TO RING ON THEM.');
+  }
+  if (I.pressed.has('e')) {
+    if (G.confirm && G.confirm.type === 'home') { G.confirm = null; sfx.door(); endMorning(G); return; }
+    const n = nearest(G);
+    if (n) return greet(G, n, 'MORNING.');
+    if (atHome(G) && !G.resolving) {
+      G.confirm = { type: 'home', text: G.rings ? `${G.rings} RING${G.rings > 1 ? 'S' : ''} LEFT. GO IN? [E] YES` : 'GO IN AND WAIT FOR DUSK? [E] YES' };
+    }
+  }
+}
+
+function ring(G, n) {
+  G.confirm = null;
+  G.rings--;
+  G.resolving = true;
+  sfx.bell();
+  say(G, 'player', 'DING!', 0, 1.2);
+  G.player.facing = n.x >= G.player.x ? 1 : -1;
+  later(G, 1.4, () => {
+    if (n.state === 'copy') {
+      n.dissolve = { t: 0 };
+      sfx.splash();
+      G.stats.found++;
+      toast(G, `IT WAS NOT ${n.name}.`, 3.5);
+    } else {
+      n.state = 'gone';
+      G.stats.wrong++;
+      G.stareUntil = G.time + 2.2;
+      sfx.sting();
+      toast(G, `${n.name} WAS REAL. THEY TAKE ${n.name} AWAY.`, 4);
+    }
+    later(G, 2.6, () => {
+      G.resolving = false;
+      if (G.rings === 0) {
+        const c = copies(G).length;
+        showCard(G, 'THE BELL IS QUIET', [
+          c ? `YOU FEEL ${c === 1 ? 'ONE' : c} STILL WATCHING YOU.` : 'THE STREET FEELS LIKE ITSELF AGAIN.',
+          'THE DAY PASSES.',
+        ], { maxT: 5, onClose: () => endMorning(G) });
+      }
+    });
+  });
+}
+
+function updateNight(G, dt, I) {
+  const S = G.ns;
+  if (S.opened) {
+    S.opened.t += dt;
+    if (S.opened.t > 1.6) { S.opened = null; S.knock = null; S.p = Math.max(S.p, 0.82); setDrone(0.9); }
+    return;
+  }
+  if (S.scare && S.scare.t !== undefined) {
+    S.scare.t += dt;
+    if (S.scare.t > 0.9) S.scare = null;
+  }
+  // knocking
+  if (S.knock) {
+    S.knock.t += dt;
+    const k = S.knock;
+    if (!k.k1 && k.t > 1.4) { k.k1 = true; sfx.knock(); }
+    if (!k.k2 && k.t > 3.2) { k.k2 = true; sfx.knock(); }
+    if (k.t > 1.4 && I.pressed.has('e')) {
+      S.opened = { t: 0 };
+      G.notebookLost = true;
+      G.stats.opened++;
+      sfx.door();
+      later(G, 0.25, () => sfx.sting());
+      return;
+    }
+    if (k.t > 6.5) { S.knock = null; S.knockAt = null; setDrone(0.9); }
+    return;
+  }
+  const speed = I.down.has('space') ? 4 : 1;
+  if (S.freeze > 0) S.freeze -= dt;
+  else S.p += (dt * speed) / NIGHT_LEN;
+  if (S.knockAt !== null && S.p >= S.knockAt && !S.knock) {
+    S.knock = { t: 0 };
+    setDrone(0, 0.6); // silence first
+    return;
+  }
+  if (G.night === NIGHTS && !S.scared && S.p >= 0.47) {
+    S.scared = true;
+    S.scare = { t: 0 };
+    sfx.sting();
+  }
+  // glass fogs up; wipe it with UP
+  const wiping = I.down.has('up');
+  if (wiping) {
+    S.fogAmt = Math.max(0, S.fogAmt - dt * 0.9);
+    S.squeakT -= dt;
+    if (S.squeakT <= 0) { S.squeakT = 0.13; sfx.squeak(); }
+  } else S.fogAmt = Math.min(0.8, S.fogAmt + dt * 0.03);
+  // the thing notices you if you wipe while it's in view
+  const fig = figure(S);
+  if (fig && fig.visible && wiping && S.fogAmt < 0.5 && !S.noticed) {
+    S.wipeSeen += dt;
+    if (S.wipeSeen > 0.7) {
+      S.noticed = true;
+      G.stats.noticed++;
+      S.freeze = 1.8;
+      S.knockAt = Math.max(S.p + 0.08, 0.8);
+      sfx.sting();
+    }
+  }
+  if (!S.rose && S.p >= 0.15) { S.rose = true; sfx.rise(); }
+  if (S.p >= 1) startMorning(G);
+}
+
+// Where the thing from the lake is, at night progress p.
+function figure(S) {
+  const p = S.p;
+  if (p < 0.15 || !S.victims.length) return null;
+  let x, foot, rising = false;
+  if (p < 0.3) {
+    const k = (p - 0.15) / 0.15;
+    x = S.riseX;
+    foot = 104 - (104 - FOOT) * k;
+    rising = true;
+  } else if (p < 0.62) {
+    const k = (p - 0.3) / 0.32;
+    x = S.riseX + (S.targetX - S.riseX) * k;
+    foot = FOOT;
+  } else return null;
+  const sx = x - S.camX;
+  const visible = sx > 26 && sx < 132;
+  return { x, foot, rising, visible, facing: S.targetX >= S.riseX ? 1 : -1, walkK: p };
+}
+
+function updateEnding(G, dt, I) {
+  G.t += dt;
+  if (G.nb.open) {
+    if (I.pressed.has('enter') || I.pressed.has('n') || I.pressed.has('esc')) {
+      G.nb.open = false;
+      sfx.page();
+      startEnding(G, 'secret');
+    }
+    return;
+  }
+  const stare = G.ending === 'hollow' || (G.ending === 'secret' && G.t > 2);
+  for (const n of living(G)) {
+    updateNeighbour(n, { dt, t: G.t, playerX: G.player.x, camX: G.camX, stare, rng: G.rng });
+  }
+  G.camX = Math.max(0, Math.min(WORLD_W - VW, Math.round(G.player.x - VW / 2)));
+  if (G.t < 1.5) return;
+  if (G.ending === 'clear' && I.pressed.has('n')) { G.nb.open = true; G.nb.page = 8; sfx.page(); return; }
+  if (I.pressed.has('enter')) { G.mode = 'title'; G.t = 0; setDrone(0.4); }
+}
+
+// ---------------------------------------------------------------- drawing
+
+function windowsFor(G, p, mode) {
+  const w = Array.from({ length: HOUSES }, () => ({ L: false, R: false }));
+  if (mode === 'dusk') { w[0].L = w[0].R = p > 0.3; }
+  if (mode === 'morning' || mode === 'ending') { w[0].L = true; }
+  for (const n of G.neighbours) {
+    if (n.state !== 'real' && n.state !== 'copy') continue;
+    const win = observed(n).window;
+    if (mode === 'dusk' && p < n.lightAt) continue;
+    if (mode === 'ending' && G.ending === 'hollow') { w[n.home].L = w[n.home].R = true; continue; }
+    w[n.home][win] = true;
+  }
+  return w;
+}
+
+function goneHouses(G) {
+  return new Set(G.neighbours.filter((n) => n.state === 'gone' || n.state === 'found').map((n) => n.home));
+}
+
+function drawStreetScene(ctx, G, o) {
+  const { camX } = G;
+  drawSky(ctx, o.light, o.tint);
+  drawHills(ctx, camX, o.light);
+  drawHouses(ctx, camX, o.light, o.windows, goneHouses(G));
+  drawStreet(ctx, camX, o.light);
+  drawLampPosts(ctx, camX, o.light);
+  // puddles + footprints
+  for (const p of G.parts) {
+    if (p.kind === 'puddle') { ctx.fillStyle = 'rgba(70,110,125,0.8)'; ctx.fillRect(Math.round(p.x - camX) - 2, FOOT - 1, 9, 1); }
+    if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - camX), FOOT - 1, 2, 1); }
+  }
+  // people, sorted so nearer ones overlap correctly
+  for (const n of living(G)) {
+    if (n.dissolve) {
+      const k = n.dissolve.t / 1.6;
+      const o2 = observed(n);
+      const h = Math.max(1, Math.round(o2.h * (1 - k)));
+      ctx.fillStyle = `rgba(70,110,125,${1 - k * 0.3})`;
+      ctx.fillRect(Math.round(n.x - camX), FOOT - h, 5, h);
+      ctx.fillRect(Math.round(n.x - camX) - Math.round(k * 4), FOOT - 1, 5 + Math.round(k * 8), 1);
+      continue;
+    }
+    drawNeighbour(ctx, n, camX, G.time);
+  }
+  if (o.drawPlayer !== false) {
+    const P = G.player;
+    const step = P.moving ? Math.floor(P.walkT * 7) % 2 : 0;
+    drawPerson(ctx, P.x - camX, FOOT + 2, P.h, PLAYER_COLOR, PLAYER_SKIN, step, P.facing); // a step nearer the camera, so you never hide anyone
+  }
+  for (const p of G.parts) {
+    if (p.kind === 'drip') { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(p.x - camX), Math.round(p.y), 1, 1); }
+  }
+  drawLake(ctx, camX, G.time, o.light);
+  drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1);
+  drawFog(ctx, G.fog, camX, G.time, o.fog);
+}
+
+export function draw(ctx, G) {
+  ctx.imageSmoothingEnabled = false;
+  if (G.mode === 'title') return drawTitle(ctx, G);
+  if (G.mode === 'night') drawNight(ctx, G);
+  else if (G.mode === 'ending') drawEnding(ctx, G);
+  else {
+    const p = Math.min(1, G.t / DUSK_LEN);
+    let o;
+    if (G.mode === 'dusk') {
+      o = { light: 1 - p * 0.8, tint: 'dusk', dark: p * 0.55, lamp: p > 0.35 ? 1 : 0, fog: 0.5 + p * 0.6 + G.night * 0.1, windows: windowsFor(G, p, 'dusk') };
+    } else {
+      const fail = G.lampFail !== null && G.t > G.lampFail;
+      const flick = fail ? (G.t - G.lampFail < 1.5 ? (Math.sin(G.time * 40) > 0 ? 1 : 0) : 0) : 1;
+      o = { light: fail ? 0.45 : 0.65, tint: 'morning', dark: fail ? 0.32 : 0.12, lamp: 1, flick, fog: 0.6 + G.night * 0.18, windows: windowsFor(G, 1, 'morning') };
+    }
+    drawStreetScene(ctx, G, o);
+    drawBubbles(ctx, G);
+    drawHud(ctx, G);
+    if (G.nb.open) drawNotebook(ctx, G, G.nb.page);
+  }
+  if (G.card) drawCard(ctx, G);
+}
+
+function drawHud(ctx, G) {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, VW, 9);
+  if (G.mode === 'dusk') {
+    const mins = Math.floor((G.t / DUSK_LEN) * 120);
+    const hh = 6 + Math.floor((40 + mins) / 60);
+    const mm = (40 + mins) % 60;
+    drawText(ctx, `DUSK ${G.night}  ${hh}:${String(mm).padStart(2, '0')}PM`, 2, 2, '#b8a8c8');
+    const met = living(G).filter((n) => G.notebook[n.id]).length;
+    const s = `MET ${met}/${living(G).length}`;
+    drawText(ctx, s, VW - 2 - textWidth(s), 2, '#b8a8c8');
+  } else {
+    drawText(ctx, `MORNING ${G.night}`, 2, 2, '#d0c8a8');
+    const s = `RINGS ${G.rings}`;
+    drawText(ctx, s, VW - 12 - textWidth(s), 2, '#d0c8a8');
+    // a little bell
+    ctx.fillStyle = G.rings ? '#e8c860' : '#555';
+    ctx.fillRect(VW - 8, 3, 4, 3);
+    ctx.fillRect(VW - 9, 5, 6, 1);
+    ctx.fillRect(VW - 7, 2, 2, 1);
+    ctx.fillRect(VW - 7, 6, 2, 1);
+  }
+  // bottom hint
+  if (G.nb.open) return;
+  let hint = null;
+  if (G.confirm) hint = G.confirm.text;
+  else if (G.toast && G.time < G.toast.until) hint = G.toast.text;
+  else {
+    const n = nearest(G);
+    if (n) hint = G.mode === 'morning' && G.rings > 0 ? `${n.name}  [E] GREET  [B] RING` : `${n.name}  [E] GREET`;
+    else if (atHome(G)) hint = '[E] GO INSIDE';
+  }
+  if (hint) {
+    const w = textWidth(hint) + 6;
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(Math.round(VW / 2 - w / 2), VH - 9, w, 9);
+    drawTextCentered(ctx, hint, VW / 2, VH - 7, G.confirm ? '#f0d070' : '#d8d8d8');
+  }
+}
+
+function drawBubbles(ctx, G) {
+  for (const b of G.bubbles) {
+    if (G.time < b.from || G.time > b.until) continue;
+    let x, h;
+    if (b.who === 'player') { x = G.player.x; h = G.player.h; }
+    else {
+      const n = G.neighbours[b.who];
+      if (!living(G).includes(n)) continue;
+      x = n.x; h = observed(n).h;
+    }
+    const lines = wrap(b.text, 20);
+    const w = Math.max(...lines.map((l) => textWidth(l))) + 4;
+    const bh = lines.length * 6 + 3;
+    let bx = Math.round(x - G.camX + 2 - w / 2);
+    bx = Math.max(1, Math.min(VW - w - 1, bx));
+    const by = FOOT - h - 4 - bh;
+    ctx.fillStyle = '#e8e4d8';
+    ctx.fillRect(bx, by, w, bh);
+    ctx.fillRect(Math.round(x - G.camX + 2), by + bh, 1, 2);
+    lines.forEach((l, i) => drawText(ctx, l, bx + 2, by + 2 + i * 6, '#24202a'));
+  }
+}
+
+function drawCard(ctx, G) {
+  const c = G.card;
+  const k = Math.min(1, (G.time - c.start) / 0.4);
+  ctx.fillStyle = `rgba(0,0,0,${0.82 * k})`;
+  ctx.fillRect(0, 0, VW, VH);
+  const lines = c.lines.flatMap((l) => (l ? wrap(l, 38) : ['']));
+  const top = Math.round(VH / 2 - (lines.length * 7 + 14) / 2);
+  drawTextCentered(ctx, c.title, VW / 2, top, '#e0d0b0', 1);
+  ctx.fillStyle = '#5a5048';
+  ctx.fillRect(VW / 2 - 20, top + 8, 40, 1);
+  lines.forEach((l, i) => drawTextCentered(ctx, l, VW / 2, top + 14 + i * 7, l.startsWith('[') ? '#8a8478' : '#c8c0b0'));
+}
+
+function drawNight(ctx, G) {
+  const S = G.ns;
+  // the room
+  ctx.fillStyle = '#100c0e';
+  ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = '#16110f';
+  for (let y = 0; y < VH; y += 6) ctx.fillRect(0, y, VW, 1);
+  if (S.opened) return drawDoorway(ctx, G);
+  // outside, rendered into the same canvas but clipped to the window
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(26, 14, 108, 70);
+  ctx.clip();
+  const camX = S.camX;
+  const savedCam = G.camX;
+  G.camX = camX;
+  const w = Array.from({ length: HOUSES }, () => ({ L: false, R: false }));
+  for (const n of G.neighbours) {
+    if (n.state !== 'real' && n.state !== 'copy') continue;
+    if (S.p < S.lightsOff[n.home]) w[n.home][observed(n).window] = true;
+  }
+  // the victim's window flickers as it goes in
+  const v = S.victims[0];
+  if (v && S.p > 0.62 && S.p < 0.7) w[v.home][observed(v).window] = Math.sin(G.time * 30) > 0;
+  drawSky(ctx, 0.12, 'dusk');
+  drawHills(ctx, camX, 0.1);
+  drawHouses(ctx, camX, 0.1, w, goneHouses(G));
+  drawStreet(ctx, camX, 0.1);
+  drawLampPosts(ctx, camX, 0.1);
+  drawLake(ctx, camX, G.time, 0.15);
+  drawLights(ctx, camX, 0.5, w, S.p < 0.85 ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1);
+  drawFog(ctx, G.fog, camX, G.time * 1.5, 0.9 + G.night * 0.15, '64,72,86');
+  const fig = figure(S);
+  if (fig) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, VW, 89);
+    ctx.globalAlpha = 0.92;
+    ctx.clip();
+    if (S.noticed && S.freeze > 0) drawPerson(ctx, fig.x - camX, fig.foot, 17, '#020304', '#c8d4d0', 0, 1, { hair: '#c8d4d0', leg: '#020304' });
+    else drawThing(ctx, fig.x - camX, fig.foot, 17, fig.facing);
+    ctx.restore();
+  }
+  // condensation on the glass
+  ctx.fillStyle = `rgba(96,104,116,${S.fogAmt * 0.7})`;
+  ctx.fillRect(26, 14, 108, 70);
+  ctx.fillStyle = `rgba(170,180,190,${S.fogAmt * 0.35})`;
+  for (let i = 0; i < 40; i++) ctx.fillRect(26 + ((i * 53) % 108), 14 + ((i * 29) % 70), 1, 1);
+  G.camX = savedCam;
+  ctx.restore();
+  // night 5: you at your own window
+  if (S.scare) {
+    const k = S.scare.t;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(26, 14, 108, 70);
+    ctx.clip();
+    ctx.translate(70, 100);
+    ctx.scale(4, 4);
+    drawPerson(ctx, -2.5, 0, 16, [22, 30, 56], '#8a8a90', 0, -1, { alpha: Math.min(1, k * 6), hair: '#8a8a90', leg: '#0c0c14' });
+    ctx.fillStyle = '#6ea0b4';
+    ctx.fillRect(1, -10 + ((k * 12) % 6), 0.25, 0.5);
+    ctx.restore();
+  }
+  // frame
+  ctx.fillStyle = '#3a2c22';
+  ctx.fillRect(24, 12, 112, 2);
+  ctx.fillRect(24, 84, 112, 3);
+  ctx.fillRect(24, 12, 2, 74);
+  ctx.fillRect(134, 12, 2, 74);
+  ctx.fillRect(79, 14, 2, 70);
+  ctx.fillRect(26, 47, 108, 2);
+  ctx.fillStyle = '#4a3a2c';
+  ctx.fillRect(22, 86, 116, 2);
+  // the door, at right
+  ctx.fillStyle = '#20160f';
+  ctx.fillRect(142, 30, 16, 70);
+  ctx.fillStyle = '#7a6a40';
+  ctx.fillRect(144, 64, 1, 2);
+  if (S.knock && S.knock.t > 1.4) {
+    const shake = (S.knock.t % 1.8 < 0.9 && Math.floor(S.knock.t * 12) % 2) ? 1 : 0;
+    ctx.fillStyle = '#2c1e14';
+    ctx.fillRect(142 + shake, 30, 16, 70);
+    drawText(ctx, 'KNOCK', 136 - (shake ? 1 : 0), 22, '#c8b8a0');
+  }
+  // hud
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, VW, 9);
+  const hour = Math.floor(S.p * 6);
+  drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
+  let hint = '[UP] WIPE GLASS  [SPACE] WAIT';
+  if (S.knock && S.knock.t > 1.4) hint = '[E] OPEN THE DOOR';
+  else if (S.noticed && S.freeze > 0) hint = 'IT SEES YOU.';
+  const w2 = textWidth(hint) + 6;
+  ctx.fillStyle = 'rgba(0,0,0,0.8)';
+  ctx.fillRect(Math.round(VW / 2 - w2 / 2), VH - 9, w2, 9);
+  drawTextCentered(ctx, hint, VW / 2, VH - 7, S.knock ? '#e0a070' : '#9098b0');
+}
+
+function drawDoorway(ctx, G) {
+  const t = G.ns.opened.t;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = '#2a2420';
+  ctx.fillRect(50, 8, 60, 92);
+  ctx.fillStyle = '#05070a';
+  ctx.fillRect(54, 12, 52, 88);
+  // fog in the doorway
+  ctx.fillStyle = 'rgba(120,130,140,0.25)';
+  ctx.fillRect(54, 60, 52, 40);
+  if (t > 0.25) {
+    ctx.save();
+    ctx.translate(80, 100);
+    ctx.scale(5, 5);
+    drawThing(ctx, -2.5, 0, 17, 1);
+    ctx.restore();
+  }
+  if (t > 0.9) {
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(0, 40, VW, 16);
+    drawTextCentered(ctx, 'IT REACHES PAST YOU. YOUR NOTEBOOK', VW / 2, 42, '#c0b0a0');
+    drawTextCentered(ctx, 'IS SOAKED. THE DOOR SLAMS.', VW / 2, 49, '#c0b0a0');
+  }
+}
+
+function drawEnding(ctx, G) {
+  let o;
+  if (G.ending === 'clear') {
+    const k = Math.min(1, G.t / 6);
+    o = { light: 0.7 + k * 0.3, tint: 'morning', dark: 0, lamp: 0, fog: 1.2 * (1 - k), windows: windowsFor(G, 1, 'ending') };
+  } else if (G.ending === 'hollow') {
+    o = { light: 0.25, tint: 'dusk', dark: 0.5, lamp: 0, fog: 2.4, windows: windowsFor(G, 1, 'ending') };
+  } else {
+    o = { light: 0.3, tint: 'dusk', dark: 0.45, lamp: 1, fog: 1.8, windows: windowsFor(G, 1, 'ending') };
+  }
+  drawStreetScene(ctx, G, o);
+  if (G.ending === 'secret') {
+    // you drip
+    if (Math.floor(G.time * 3) % 2) { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(G.player.x - G.camX) + 4, FOOT - 4 + (Math.floor(G.time * 9) % 4), 1, 1); }
+  }
+  if (G.nb.open) { drawNotebook(ctx, G, 8); return; }
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+  ctx.fillRect(0, 10, VW, 34);
+  const left = reals(G).length;
+  if (G.ending === 'clear') {
+    drawTextCentered(ctx, 'CLEAR MORNING', VW / 2, 13, '#f0e0b0', 2);
+    drawTextCentered(ctx, 'THE FOG LIFTS. THE LAKE GOES FLAT.', VW / 2, 26, '#d0c8b8');
+    drawTextCentered(ctx, `${left} NEIGHBOUR${left === 1 ? '' : 'S'} WAVE${left === 1 ? 'S' : ''} AT YOU.`, VW / 2, 33, '#d0c8b8');
+    if (G.t > 3) drawTextCentered(ctx, '[N] ONE PAGE UNREAD  [ENTER] AGAIN', VW / 2, 92, '#b0a890');
+  } else if (G.ending === 'hollow') {
+    drawTextCentered(ctx, 'HOLLOW TOWN', VW / 2, 13, '#c8d4d0', 2);
+    drawTextCentered(ctx, 'THE WHOLE STREET TURNS TO LOOK AT YOU.', VW / 2, 26, '#a8b4b0');
+    drawTextCentered(ctx, `YOU FOUND ${G.stats.found}. ${copies(G).length} STILL WALK AMONG THEM.`, VW / 2, 33, '#a8b4b0');
+    if (G.t > 2) drawTextCentered(ctx, '[ENTER] TRY AGAIN', VW / 2, 92, '#8a9490');
+  } else {
+    drawTextCentered(ctx, 'STILLWATER', VW / 2, 13, '#c8d4d0', 2);
+    drawTextCentered(ctx, 'YOU WERE THE FIRST ONE.', VW / 2, 26, '#a8b4b0');
+    drawTextCentered(ctx, 'THEY KNEW. THEY WERE TOO KIND TO SAY.', VW / 2, 33, '#a8b4b0');
+    if (G.t > 3) drawTextCentered(ctx, '[ENTER] AGAIN', VW / 2, 92, '#8a9490');
+  }
+}
+
+function drawTitle(ctx, G) {
+  G.camX = 130 + Math.sin(G.time * 0.05) * 60;
+  const o = { light: 0.35, tint: 'dusk', dark: 0.4, lamp: 1, fog: 1.6, windows: windowsFor(G, 1, 'morning') };
+  drawStreetScene(ctx, G, { ...o, drawPlayer: false });
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(0, 14, VW, 48);
+  drawTextCentered(ctx, 'STILLWATER', VW / 2, 19, '#d8e0dc', 3);
+  drawTextCentered(ctx, 'EIGHT NEIGHBOURS. FIVE NIGHTS.', VW / 2, 40, '#a8b4b0');
+  drawTextCentered(ctx, 'SOMETHING COMES UP FROM THE LAKE.', VW / 2, 47, '#a8b4b0');
+  if (Math.floor(G.time * 1.5) % 2) drawTextCentered(ctx, 'PRESS ENTER', VW / 2, 55, '#e0d0a0');
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0, VH - 9, VW, 9);
+  drawTextCentered(ctx, '[M] SOUND ON/OFF  HEADPHONES HELP', VW / 2, VH - 7, '#7a8480');
+}
+
+// For testing from the console: stillwaterDebug.ending('clear') etc.
+export function debug(G) {
+  return {
+    dusk: () => startDusk(G),
+    night: () => startNight(G),
+    morning: () => { if (!G.ns) startNight(G); startMorning(G); },
+    ending: (k) => startEnding(G, k),
+    setNight: (n) => { G.night = n; },
+  };
+}

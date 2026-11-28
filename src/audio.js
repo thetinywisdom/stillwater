@@ -1,0 +1,141 @@
+// All sound is generated with Web Audio. No sound files.
+let ac = null;
+let master = null;
+let droneGain = null;
+let noiseBuf = null;
+let muted = false;
+
+export function initAudio() {
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ac = new AC();
+  master = ac.createGain();
+  master.gain.value = 0.8;
+  master.connect(ac.destination);
+
+  noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+  // Lake drone: two slightly detuned low sines plus filtered noise "water".
+  droneGain = ac.createGain();
+  droneGain.gain.value = 0;
+  droneGain.connect(master);
+  for (const f of [55, 55.6, 82.4]) {
+    const o = ac.createOscillator();
+    o.frequency.value = f;
+    const g = ac.createGain();
+    g.gain.value = f > 80 ? 0.015 : 0.05;
+    o.connect(g).connect(droneGain);
+    o.start();
+  }
+  const n = ac.createBufferSource();
+  n.buffer = noiseBuf;
+  n.loop = true;
+  const lp = ac.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 300;
+  const ng = ac.createGain();
+  ng.gain.value = 0.05;
+  n.connect(lp).connect(ng).connect(droneGain);
+  n.start();
+  // Slow swell on the water noise.
+  const lfo = ac.createOscillator();
+  lfo.frequency.value = 0.12;
+  const lg = ac.createGain();
+  lg.gain.value = 0.03;
+  lfo.connect(lg).connect(ng.gain);
+  lfo.start();
+}
+
+export function setMuted(m) {
+  muted = m;
+  if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, ac.currentTime, 0.05);
+}
+export const isMuted = () => muted;
+
+// level 0..1; ramps over `time` seconds.
+export function setDrone(level, time = 1.5) {
+  if (!ac) return;
+  droneGain.gain.setTargetAtTime(level, ac.currentTime, time / 3);
+}
+
+function env(g, t, a, peak, dec) {
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec);
+}
+
+function noise(t, dur, type, freq, peak, q = 1) {
+  const s = ac.createBufferSource();
+  s.buffer = noiseBuf;
+  const f = ac.createBiquadFilter();
+  f.type = type;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  const g = ac.createGain();
+  env(g, t, 0.005, peak, dur);
+  s.connect(f).connect(g).connect(master);
+  s.start(t, Math.random());
+  s.stop(t + dur + 0.1);
+}
+
+function tone(t, freq, dur, peak, type = 'sine', toFreq = null) {
+  const o = ac.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (toFreq) o.frequency.exponentialRampToValueAtTime(toFreq, t + dur);
+  const g = ac.createGain();
+  env(g, t, 0.005, peak, dur);
+  o.connect(g).connect(master);
+  o.start(t);
+  o.stop(t + dur + 0.1);
+}
+
+export const sfx = {
+  step() { if (ac) noise(ac.currentTime, 0.04, 'bandpass', 900, 0.03, 2); },
+  drip(vol = 1) { if (ac) tone(ac.currentTime, 1400, 0.08, 0.06 * vol, 'sine', 500); },
+  knock() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const k = t + i * 0.28;
+      noise(k, 0.12, 'lowpass', 180, 0.6);
+      tone(k, 90, 0.15, 0.4, 'sine', 50);
+    }
+  },
+  bell() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    tone(t, 880, 1.6, 0.12);
+    tone(t, 1320, 1.0, 0.05);
+    tone(t, 2210, 0.5, 0.02);
+  },
+  splash() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    noise(t, 0.6, 'bandpass', 700, 0.25, 0.8);
+    noise(t + 0.1, 0.9, 'lowpass', 400, 0.15);
+  },
+  sting() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    for (const f of [98, 103.8, 146.8, 155.6]) tone(t, f, 1.8, 0.07, 'sawtooth', f * 0.94);
+    noise(t, 1.2, 'highpass', 3000, 0.05);
+  },
+  squeak() { if (ac) tone(ac.currentTime, 1800 + Math.random() * 600, 0.07, 0.015, 'triangle', 2400); },
+  door() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    tone(t, 160, 0.7, 0.08, 'sawtooth', 110);
+    noise(t, 0.4, 'lowpass', 600, 0.1);
+  },
+  page() { if (ac) noise(ac.currentTime, 0.08, 'highpass', 2500, 0.05); },
+  rise() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    noise(t, 1.5, 'lowpass', 250, 0.2);
+    tone(t, 45, 1.5, 0.15, 'sine', 35);
+  },
+};
