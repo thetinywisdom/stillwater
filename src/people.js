@@ -134,7 +134,8 @@ export function updateNeighbour(n, c) {
       n.relocT -= c.dt;
       if (n.relocT <= 0) {
         n.relocT = 2 + c.rng.next() * 3;
-        n.x = Math.max(8, Math.min(WORLD_W - 12, o.spotX + c.rng.int(-14, 14)));
+        const nx = Math.max(8, Math.min(WORLD_W - 12, o.spotX + c.rng.int(-14, 14)));
+        if (nx < c.camX - 6 || nx > c.camX + 166) n.x = nx; // only ever moves out of sight
       }
     }
   } else if (o.paces) {

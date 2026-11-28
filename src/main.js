@@ -9,7 +9,7 @@ const KEYMAP = {
   ArrowRight: 'right', d: 'right', D: 'right',
   ArrowUp: 'up', w: 'up', W: 'up',
   ArrowDown: 'down', s: 'down', S: 'down',
-  e: 'e', E: 'e', b: 'b', B: 'b', n: 'n', N: 'n', m: 'm', M: 'm',
+  e: 'e', E: 'e', h: 'h', H: 'h', b: 'b', B: 'b', n: 'n', N: 'n', m: 'm', M: 'm',
   ' ': 'space', Enter: 'enter', Escape: 'esc',
 };
 

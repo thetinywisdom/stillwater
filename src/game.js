@@ -151,6 +151,7 @@ function startMorning(G) {
     `${c === 1 ? 'ONE OF THEM IS' : `${c} OF THEM ARE`} NOT WHO THEY WERE.`,
     `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
     G.notebookLost ? 'YOUR NOTEBOOK IS SOAKED THROUGH.' : 'CHECK THEM AGAINST YOUR NOTEBOOK.',
+    ...(G.night === 1 ? ['HEIGHT, COAT, SPOT, WINDOW, WALK...', 'A COPY ALWAYS GETS SOMETHING WRONG.'] : []),
     '', '[B] RING A BELL  [N] NOTEBOOK',
   ]);
 }
@@ -183,7 +184,19 @@ export function update(G, dt, I) {
   G.time += dt;
   for (const p of G.pending.slice()) if (G.time >= p.at) { G.pending.splice(G.pending.indexOf(p), 1); p.fn(); }
 
-  if (G.mode === 'title') {
+  if (I.pressed.has('h') && !G.card && G.mode !== 'ending') {
+    showCard(G, 'HOW TO PLAY', [
+      'DUSK: GREET EVERYONE, TAKE NOTES.',
+      'NIGHT: STAY IN. NEVER OPEN THE DOOR.',
+      'MORNING: RING THE BELL ON EACH COPY.',
+      'A WRONG RING COSTS A REAL NEIGHBOUR.',
+      '', '[ARROWS] WALK  [E] GREET  [B] RING',
+      '[N] NOTEBOOK  [M] SOUND',
+      'NIGHT: [UP] WIPE GLASS  [SPACE] WAIT',
+    ], { maxT: 30 });
+    return;
+  }
+  if (G.mode === 'title' && !G.card) {
     G.t += dt;
     if (I.pressed.has('enter') || I.pressed.has('e') || I.pressed.has('space')) {
       newRun(G, G.firstSeed ?? ((Math.random() * 1e9) | 0));
@@ -549,8 +562,8 @@ function drawStreetScene(ctx, G, o) {
 
 export function draw(ctx, G) {
   ctx.imageSmoothingEnabled = false;
-  if (G.mode === 'title') return drawTitle(ctx, G);
-  if (G.mode === 'night') drawNight(ctx, G);
+  if (G.mode === 'title') drawTitle(ctx, G);
+  else if (G.mode === 'night') drawNight(ctx, G);
   else if (G.mode === 'ending') drawEnding(ctx, G);
   else {
     const p = Math.min(1, G.t / DUSK_LEN);
@@ -820,7 +833,7 @@ function drawTitle(ctx, G) {
   if (Math.floor(G.time * 1.5) % 2) drawTextCentered(ctx, 'PRESS ENTER', VW / 2, 55, '#e0d0a0');
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillRect(0, VH - 9, VW, 9);
-  drawTextCentered(ctx, '[M] SOUND ON/OFF  HEADPHONES HELP', VW / 2, VH - 7, '#7a8480');
+  drawTextCentered(ctx, '[M] SOUND ON/OFF  [H] HELP  HEADPHONES', VW / 2, VH - 7, '#7a8480');
 }
 
 // For testing from the console: stillwaterDebug.ending('clear') etc.
