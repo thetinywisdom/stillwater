@@ -39,7 +39,6 @@ The first morning is guided: it walks you through opening the notebook, gives yo
 | M | The folded map of the lake. Arrows pick a house, Enter or a click opens its page. M again closes it. |
 | Up (night) | Wipe the glass |
 | Space (night) | Hold to wait faster |
-| M | Map (the folded map in your notebook) |
 | V | Sound on/off (or the Sound button) |
 
 ## Tells
