@@ -97,7 +97,6 @@ export function drawNotebook(ctx, G) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
   R(ctx, 0, 0, NW, NH, 'rgba(0,0,0,0.62)');
-  TOUCH = !!G.touch;
   const v = G.nb.view;
   G.nb.tabs = null; G.nb.mapTab = null; G.nb.hits = null;
   if (v === 'own') drawOwnPage(ctx, G);
@@ -116,8 +115,6 @@ function spread(g) {
   R(g, 64, 26, 1, 188, '#d8a8a0'); R(g, 211, 26, 1, 188, '#d8a8a0');
 }
 
-let TOUCH = false; // on a phone the key hints go: there are buttons instead
-const footer = (g, s) => TOUCH || T(g, s, 72, 202, FAINT);
 
 // A paper tab sticking out of the book's edge. Returns its rectangle, for clicks.
 function tab(g, s, x, y, alignRight) {
@@ -244,7 +241,6 @@ function drawPage(ctx, G) {
   const pn = G.notebook[prev.id] ? prev.name : `NO.${prev.home}`, nn = G.notebook[next.id] ? next.name : `NO.${next.home}`;
   G.nb.tabs = [tab(g, `< ${pn}`, 40, 100, true), tab(g, `${nn} >`, 344, 100, false)];
   G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
-  footer(g, '[<][>] NEXT HOUSE  [M] MAP  [T] WHO SAID WHAT  [N] CLOSE');
 }
 
 // Writing that isn't yours: lake water soaked into the paper, still dripping.
@@ -318,7 +314,6 @@ function drawSoaked(ctx, G) {
   const prev = ns2.find((m) => m.home === ring(n.home, -1)), next = ns2.find((m) => m.home === ring(n.home, 1));
   G.nb.tabs = [tab(g, `< NO.${prev.home}`, 40, 100, true), tab(g, `NO.${next.home} >`, 344, 100, false)];
   G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
-  footer(g, '[<][>] NEXT HOUSE  [M] MAP  [N] CLOSE');
 }
 
 function soakBlots(g) {
@@ -360,7 +355,6 @@ function drawTalkPage(ctx, G) {
   T(g, 'COPIES LIE.', 218, 34, PENCIL);
   T(g, 'SCARED PEOPLE GUESS.', 218, 46, PENCIL);
   G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
-  footer(g, '[M] MAP  [N] CLOSE');
 }
 
 // ---- the secret ending: a page about you, in handwriting that isn't yours
@@ -380,7 +374,6 @@ function drawOwnPage(ctx, G) {
   T(g, 'NOBODY COUNTED YOU.', 218, 88, WEIRD);
   T(g, "I DON'T REMEMBER", 218, 124, FAINT);
   T(g, 'WRITING THIS.', 218, 136, FAINT);
-  footer(g, '[ENTER] CLOSE THE BOOK');
 }
 
 // ---------------------------------------------------------------- the map
@@ -434,11 +427,9 @@ function mapBackground() {
   for (let k = 0; k < 300; k += 3) { const an = k / 300 * Math.PI * 2; R(g, Math.round(cx + Math.cos(an) * 86), Math.round(cy + Math.sin(an) * 40), 2, 1, '#8a6a4a'); }
   for (let i = 0; i < 9; i++) { const [hx, hy] = ringPos(i, 92, 45); R(g, hx - 2, hy - 2, 5, 4, i === 0 ? RED : '#5a4636'); }
   for (const l of [1.5, 5.5]) { const [lx, ly] = ringPos(l, 80, 36); R(g, lx - 1, ly - 1, 3, 3, '#d0a030'); }
-  // title, compass, scale
+  // the title
   R(g, MX + 10, MY + 10, 74, 22, '#ece4ca'); R(g, MX + 10, MY + 10, 74, 1, INK); R(g, MX + 10, MY + 31, 74, 1, INK); R(g, MX + 10, MY + 10, 1, 22, INK); R(g, MX + 83, MY + 10, 1, 22, INK);
   T(g, 'STILLWATER', MX + 14, MY + 14, INK); T(g, 'TOWN AND LAKE', MX + 14, MY + 23, FAINT);
-  { const ox = MX + MW - 24, oy = MY + 28; R(g, ox - 10, oy - 20, 21, 33, '#ece4ca'); R(g, ox, oy - 9, 1, 19, INK); R(g, ox - 7, oy, 15, 1, INK); R(g, ox - 1, oy - 7, 3, 3, INK); TC(g, 'N', ox + 1, oy - 18, INK); }
-  { const bx = MX + MW - 70, by = MY + MH - 14; R(g, bx - 2, by - 3, 60, 11, '#ece4ca'); for (let k = 0; k < 4; k++) R(g, bx + k * 12, by, 12, 2, k % 2 ? '#ece4ca' : INK); R(g, bx, by, 48, 1, INK); T(g, '100 PACES', bx, by + 3, FAINT); }
   // the folds: no lines, just how light falls on creased paper
   for (let x = MX; x < MX + MW; x++) {
     const u = (x - MX) / (MW / 3), k = u - Math.floor(u), panel = Math.floor(u);
@@ -542,7 +533,6 @@ function drawMap(ctx, G) {
     const msg = 'SOAKED. THE PHOTOS DRY BY DUSK.';
     R(g, MX + 10, MY + 36, W(msg) + 8, 11, '#ece4ca'); T(g, msg, MX + 14, MY + 39, PENCIL);
   }
-  if (!TOUCH) TC(g, '[ARROWS] PICK  [ENTER] OPEN  [T] WHO SAID WHAT  [M] CLOSE', NW / 2, MY + MH + 4, '#c8c0b0');
 }
 
 // Where you are on the shore road: between the two houses you're walking between.
