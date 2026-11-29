@@ -20,7 +20,8 @@ export const LIT_PANE = '#f0d890';
 // Filled in by buildStreet() for each run.
 export let WORLD_W = 600;
 export let LAMPS = [];
-export const LAMP_NAMES = ['BY THE OLD LAMP', 'BY THE NEW LAMP'];
+// named by the house beside each lamp (one stands between 1 and 2, the other between 5 and 6)
+export const LAMP_NAMES = ['BY THE LAMP AT NO.2', 'BY THE LAMP AT NO.6'];
 let STREET = [];
 export const houseX = (i) => STREET[i].x;
 export const houseW = (i) => STREET[i].w;
