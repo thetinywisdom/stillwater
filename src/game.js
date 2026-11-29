@@ -2,7 +2,7 @@
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
 import {
-  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, buildStreet,
+  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
 } from './world.js';
 import {
@@ -339,7 +339,8 @@ function nearest(G) {
   return best;
 }
 
-const atHome = (G) => Math.abs(G.player.x - doorX(0)) < 9 && G.player.y < FOOT + 5;
+// anywhere in front of your own house will do
+const atHome = (G) => G.player.x > houseX(0) && G.player.x < houseX(0) + houseW(0) && G.player.y < FOOT + 5;
 
 function updateWorld(G, dt, I) {
   const P = G.player;
