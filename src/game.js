@@ -1159,7 +1159,7 @@ function drawHud(ctx, G) {
   // bottom hint
   if (G.nb.open) return;
   let hint = null;
-  if (G.confirm) hint = G.touch ? G.confirm.text.replace(/\s*\[.*$/, '') : G.confirm.text; // YES/NO are buttons
+  if (G.confirm) hint = G.confirm.text.replace(/\s*\[.*$/, ''); // YES/NO are buttons
   else if (G.toast && G.time < G.toast.until) hint = tk(G, G.toast.text);
   else if (!G.touch) { // on a phone you just tap them, so these go without saying
     const n = nearest(G);
@@ -1168,13 +1168,22 @@ function drawHud(ctx, G) {
     else if (G.mode === 'morning' && G.quiet) hint = 'DONE FOR TODAY. [ENTER] GO HOME';
   }
   if (hint) {
-    const w = textWidth(hint) + 6;
-    // the bottom-right corner holds the action button, so the hint sits left
-    const cx = Math.min(VW / 2, 3 + w / 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillRect(Math.round(cx - w / 2), VH - 9, w, 9);
-    drawTextCentered(ctx, hint, cx, VH - 7, G.confirm ? '#f0d070' : '#d8d8d8');
+    hintBar(ctx, G, hint, 'rgba(0,0,0,0.75)', G.confirm ? '#f0d070' : '#d8d8d8');
   }
+}
+
+// The hint along the bottom. The action buttons hold the bottom-right corner, so the hint
+// sits left of them, and goes up a row if it is too long to fit beside them.
+function hintBar(ctx, G, hint, bg, col) {
+  const w = textWidth(hint) + 6;
+  const acts = (G.tb || touchButtons(G)).filter((b) => b.y > VH - 20);
+  const room = acts.length ? Math.min(...acts.map((b) => b.x)) - 3 : VW;
+  const fits = 3 + w <= room;
+  const cx = fits ? Math.min(VW / 2, 3 + w / 2) : Math.max(3 + w / 2, VW - 3 - w / 2);
+  const y = fits ? VH - 9 : VH - 27;
+  ctx.fillStyle = bg;
+  ctx.fillRect(Math.round(cx - w / 2), y, w, 9);
+  drawTextCentered(ctx, hint, cx, y + 2, col);
 }
 
 // An argument shows itself: angry marks over their heads, and an arrow at the edge of the
@@ -1363,15 +1372,11 @@ function drawNight(ctx, G) {
   ctx.fillRect(0, 0, VW, 9);
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
-  let hint = say2(G, '[UP] WIPE GLASS  [HOLD SPACE] WAIT', 'HOLD THE GLASS TO WIPE IT');
+  let hint = say2(G, '[UP] WIPE THE GLASS', 'HOLD THE GLASS TO WIPE IT') // waiting has its button;
   if (S.waiting) hint = 'WAITING FOR MORNING >>';
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   else if (S.noticed && S.freeze > 0) hint = 'IT SEES YOU.';
-  const w2 = textWidth(hint) + 6;
-  const cx = Math.min(VW / 2, 3 + w2 / 2); // the button is bottom-right
-  ctx.fillStyle = 'rgba(0,0,0,0.8)';
-  ctx.fillRect(Math.round(cx - w2 / 2), VH - 9, w2, 9);
-  drawTextCentered(ctx, hint, cx, VH - 7, S.knock ? '#e0a070' : '#9098b0');
+  hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');
 }
 
 // One tentacle: a wobbling chain of pixel blobs from a base along a direction, thick to thin.
