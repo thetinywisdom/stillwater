@@ -342,7 +342,7 @@ export function update(G, dt, I) {
       'LISTEN: THEY BLAME EACH OTHER.',
       '', ...(G.touch ? ['TAP THE STREET TO WALK, TAP PEOPLE TO TALK.', 'NIGHT: HOLD THE GLASS TO WIPE IT.'] : [
         '[ARROWS] WALK  [E] GREET  [B] RING',
-        '[N] NOTEBOOK  [M] SOUND',
+        '[N] NOTEBOOK  [M] MAP  [V] SOUND',
         'NIGHT: [UP] WIPE GLASS  [SPACE] WAIT']),
     ], { maxT: 30 });
     return;
@@ -1636,7 +1636,7 @@ function drawTitle(ctx, G) {
   if (Math.floor(G.time * 1.5) % 2) drawTextCentered(ctx, say2(G, 'PRESS ENTER', 'TAP TO START'), VW / 2, 55, '#e0d0a0');
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillRect(0, VH - 9, VW, 9);
-  drawTextCentered(ctx, say2(G, '[M] SOUND ON/OFF  [H] HELP  HEADPHONES', 'BEST WITH HEADPHONES'), VW / 2, VH - 7, '#7a8480');
+  drawTextCentered(ctx, say2(G, '[V] SOUND ON/OFF  [H] HELP  HEADPHONES', 'BEST WITH HEADPHONES'), VW / 2, VH - 7, '#7a8480');
 }
 
 // For testing from the console: stillwaterDebug.ending('clear') etc.

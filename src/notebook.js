@@ -52,7 +52,7 @@ export function openNotebook(G, near) {
   G.nb.open = true;
   G.nb.near = near ? near.id : null; // to compare then and now
   if (near) { G.nb.view = 'page'; G.nb.home = near.home; }
-  else { G.nb.view = 'map'; G.nb.home = G.nb.home || closestHouse(G); }
+  else { G.nb.view = 'page'; G.nb.home = closestHouse(G); } // the map has its own key, M
 }
 
 function closestHouse(G) {
@@ -244,7 +244,7 @@ function drawPage(ctx, G) {
   const pn = G.notebook[prev.id] ? prev.name : `NO.${prev.home}`, nn = G.notebook[next.id] ? next.name : `NO.${next.home}`;
   G.nb.tabs = [tab(g, `< ${pn}`, 40, 100, true), tab(g, `${nn} >`, 344, 100, false)];
   G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
-  footer(g, '[<][>] NEXT HOUSE  [ESC] MAP  [T] WHO SAID WHAT  [N] CLOSE');
+  footer(g, '[<][>] NEXT HOUSE  [M] MAP  [T] WHO SAID WHAT  [N] CLOSE');
 }
 
 // Writing that isn't yours: lake water soaked into the paper, still dripping.
@@ -318,7 +318,7 @@ function drawSoaked(ctx, G) {
   const prev = ns2.find((m) => m.home === ring(n.home, -1)), next = ns2.find((m) => m.home === ring(n.home, 1));
   G.nb.tabs = [tab(g, `< NO.${prev.home}`, 40, 100, true), tab(g, `NO.${next.home} >`, 344, 100, false)];
   G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
-  footer(g, '[<][>] NEXT HOUSE  [ESC] MAP  [N] CLOSE');
+  footer(g, '[<][>] NEXT HOUSE  [M] MAP  [N] CLOSE');
 }
 
 function soakBlots(g) {
@@ -360,7 +360,7 @@ function drawTalkPage(ctx, G) {
   T(g, 'COPIES LIE.', 218, 34, PENCIL);
   T(g, 'SCARED PEOPLE GUESS.', 218, 46, PENCIL);
   G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
-  footer(g, '[ESC] MAP  [N] CLOSE');
+  footer(g, '[M] MAP  [N] CLOSE');
 }
 
 // ---- the secret ending: a page about you, in handwriting that isn't yours
@@ -542,7 +542,7 @@ function drawMap(ctx, G) {
     const msg = 'SOAKED. THE PHOTOS DRY BY DUSK.';
     R(g, MX + 10, MY + 36, W(msg) + 8, 11, '#ece4ca'); T(g, msg, MX + 14, MY + 39, PENCIL);
   }
-  if (!TOUCH) TC(g, '[ARROWS] PICK  [ENTER] OPEN  [T] WHO SAID WHAT  [N] CLOSE', NW / 2, MY + MH + 4, '#c8c0b0');
+  if (!TOUCH) TC(g, '[ARROWS] PICK  [ENTER] OPEN  [T] WHO SAID WHAT  [M] CLOSE', NW / 2, MY + MH + 4, '#c8c0b0');
 }
 
 // Where you are on the shore road: between the two houses you're walking between.

@@ -35,10 +35,12 @@ The first morning is guided: it walks you through opening the notebook, gives yo
 | Arrows / WASD | Walk (left, right, and up and down across the street) |
 | E | Greet, go inside, open the door |
 | B | Ring the bell on someone (morning) |
-| N | Notebook. It opens on a map of the lake, or on the page of whoever you're standing next to. On the map: arrows pick a house, Enter or a click opens it, T shows who said what. On a page: Left/Right go to the next house round the lake, Esc goes back to the map. |
+| N | Notebook, open on the page of whoever you're standing next to (or the nearest house). Left/Right go to the next house round the lake, T shows who said what. |
+| M | The folded map of the lake. Arrows pick a house, Enter or a click opens its page. M again closes it. |
 | Up (night) | Wipe the glass |
 | Space (night) | Hold to wait faster |
-| M | Sound on/off (or the Sound button) |
+| M | Map (the folded map in your notebook) |
+| V | Sound on/off (or the Sound button) |
 
 ## Tells
 

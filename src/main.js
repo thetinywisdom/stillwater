@@ -14,8 +14,8 @@ const KEYMAP = {
   ArrowRight: 'right', d: 'right', D: 'right',
   ArrowUp: 'up', w: 'up', W: 'up',
   ArrowDown: 'down', s: 'down', S: 'down',
-  e: 'e', E: 'e', h: 'h', H: 'h', b: 'b', B: 'b', n: 'n', N: 'n', m: 'm', M: 'm', t: 't', T: 't',
-  ' ': 'space', Enter: 'enter', Escape: 'esc', p: 'map', P: 'map',
+  e: 'e', E: 'e', h: 'h', H: 'h', b: 'b', B: 'b', n: 'n', N: 'n', m: 'map', M: 'map', v: 'v', V: 'v', t: 't', T: 't',
+  ' ': 'space', Enter: 'enter', Escape: 'esc',
 };
 
 const input = { down: new Set(), pressed: new Set(), click: null, hold: null };
@@ -45,7 +45,7 @@ addEventListener('keydown', (ev) => {
   startAudio();
   if (!ev.repeat) input.pressed.add(k);
   input.down.add(k);
-  if (k === 'm' && !ev.repeat) setMuted(!isMuted());
+  if (k === 'v' && !ev.repeat) setMuted(!isMuted());
 });
 addEventListener('keyup', (ev) => {
   const k = KEYMAP[ev.key];
