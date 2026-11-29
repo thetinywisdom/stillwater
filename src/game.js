@@ -12,6 +12,7 @@ import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
 import { record, drawNotebook, openNotebook, updateNotebook } from './notebook.js';
 import { sfx, setDrone, blip } from './audio.js';
+import { touchButtons, hitButton, pressButton, drawTouchButtons } from './touchui.js';
 import { TELL_TALK, makeMorningTalk, retort, SQUABBLES, duskLine, lakeClue, rumours, reaction } from './talk.js';
 
 export const NIGHTS = 5;
@@ -145,7 +146,7 @@ function startDusk(G) {
   if (back.length) {
     lines.unshift(`${back.map((n) => n.name).join(' AND ')} CAME BACK UP FROM THE LAKE.`, 'ASK WHAT THEY SAW DOWN THERE.', '');
   }
-  showCard(G, `DUSK, NIGHT ${G.night}`, lines.concat(['', '[ARROWS] WALK  [E] GREET  [N] NOTEBOOK']));
+  showCard(G, `DUSK, NIGHT ${G.night}`, lines.concat(['', say2(G, '[ARROWS] WALK  [E] GREET  [N] NOTEBOOK', 'TAP SOMEONE TO GREET THEM.')]));
 }
 
 function startNight(G) {
@@ -254,8 +255,81 @@ function startEnding(G, kind) {
 
 // ---------------------------------------------------------------- update
 
+// ---------------------------------------------------------------- tapping (phones, and the mouse)
+// A tap is turned into the keys you'd have pressed: tap someone to walk over and talk,
+// tap the street to walk there, tap your house to go in, tap a card to go on. At night,
+// hold on the window to wipe it and anywhere else to wait. G.touch rewords the hints.
+const say2 = (G, keys, touch) => (G.touch ? touch : keys);
+const inWindow = (c) => c.x > WX && c.x < WX + WW && c.y > WY && c.y < WY + WH;
+
+function touchInput(G, I) {
+  const down = new Set(I.down), pressed = new Set(I.pressed);
+  const J = { down, pressed, click: I.click, hold: I.hold };
+  let c = I.click && { x: I.click.x / 2, y: I.click.y / 2 };
+  const h = I.hold && { x: I.hold.x / 2, y: I.hold.y / 2 };
+  // the pixel buttons come first: a tap on one is not a tap on the street
+  const list = G.touch ? (G.tb || touchButtons(G)) : [];
+  const tb = hitButton(list, c);
+  if (tb) {
+    if (!tb.hold) { pressButton(G, tb); if (tb.key !== 'sound') pressed.add(tb.key); }
+    J.click = null;
+    c = null;
+  }
+  const hb = hitButton(list, h);
+  G.tbHeld = hb || null;
+  if (hb && hb.hold) down.add(hb.key);
+  const street = G.mode === 'dusk' || G.mode === 'morning';
+  if (c && !G.nb.open) {
+    if (G.card) { if (!G.card.choices) pressed.add('enter'); }
+    else if (G.mode === 'title' || G.mode === 'ending') pressed.add('enter');
+    else if (G.mode === 'night') { if (G.ns.knock && G.ns.knock.t > 1.4 && c.x > VW - 22 && c.y > 34) pressed.add('e'); }
+    else if (street) tapStreet(G, c, pressed);
+  }
+  if (h && !hb && G.mode === 'night' && !G.card && !G.ns.opened) down.add(inWindow(h) ? 'up' : 'space');
+  // walking to where you tapped
+  const go = G.go;
+  if (go && (go.mode !== G.mode || G.card || G.nb.open || ['left', 'right', 'up', 'down'].some((k) => I.down.has(k)))) G.go = null;
+  else if (go) {
+    const P = G.player;
+    const dx = wdx(go.x, P.x), dy = go.y - P.y;
+    if (Math.abs(dx) > 1.5) down.add(dx > 0 ? 'right' : 'left');
+    if (Math.abs(dy) > 1.5) down.add(dy > 0 ? 'down' : 'up');
+    if (Math.abs(dx) <= 1.5 && Math.abs(dy) <= 1.5) {
+      G.go = null;
+      if (go.act) pressed.add(go.act);
+      if (go.face) P.facing = go.face;
+    }
+  }
+  return J;
+}
+
+function tapStreet(G, c, pressed) {
+  const P = G.player;
+  const wx = wrapX(G.camX + c.x);
+  let best = null, bd = 8;
+  for (const n of living(G)) {
+    if (n.dissolve || n.rise) continue;
+    const d = Math.abs(wdx(n.x + 1, wx));
+    if (d < bd && c.y > FOOT - observed(n).h - 5 && c.y < FOOT + 5) { bd = d; best = n; }
+  }
+  if (best) {
+    if (nearest(G) === best) { pressed.add('e'); return; }
+    const side = wdx(P.x, best.x) >= 0 ? 6 : -6;
+    G.go = { mode: G.mode, x: wrapX(best.x + side), y: FOOT, act: 'e', face: side > 0 ? 'left' : 'right' };
+    return;
+  }
+  const hx = wdx(wx, houseX(0));
+  if (hx > 0 && hx < houseW(0) && c.y < FOOT) {
+    if (atHome(G)) { pressed.add('e'); return; }
+    G.go = { mode: G.mode, x: doorX(0), y: FOOT, act: 'e', face: 'up' };
+    return;
+  }
+  G.go = { mode: G.mode, x: wx, y: Math.max(GROUND + 5, Math.min(LAKE_Y - 1, c.y)) };
+}
+
 export function update(G, dt, I) {
   G.time += dt;
+  I = touchInput(G, I);
   for (const p of G.pending.slice()) if (G.time >= p.at) { G.pending.splice(G.pending.indexOf(p), 1); p.fn(); }
   typeBubbles(G);
 
@@ -266,9 +340,10 @@ export function update(G, dt, I) {
       'MORNING: RING THE BELL ON EACH COPY.',
       'A WRONG RING SENDS SOMEONE REAL IN.',
       'LISTEN: THEY BLAME EACH OTHER.',
-      '', '[ARROWS] WALK  [E] GREET  [B] RING',
-      '[N] NOTEBOOK  [M] SOUND',
-      'NIGHT: [UP] WIPE GLASS  [SPACE] WAIT',
+      '', ...(G.touch ? ['TAP THE STREET TO WALK, TAP PEOPLE TO TALK.', 'NIGHT: HOLD THE GLASS TO WIPE IT.'] : [
+        '[ARROWS] WALK  [E] GREET  [B] RING',
+        '[N] NOTEBOOK  [M] SOUND',
+        'NIGHT: [UP] WIPE GLASS  [SPACE] WAIT']),
     ], { maxT: 30 });
     return;
   }
@@ -304,6 +379,12 @@ export function update(G, dt, I) {
 
   // notebook overlay (dusk/morning)
   if (G.mode === 'morning') updateGuide(G, dt);
+  if (I.pressed.has('map')) { // straight to the folded map
+    if (G.nb.open && G.nb.view === 'map') G.nb.open = false;
+    else { if (!G.nb.open) openNotebook(G, null); G.nb.view = 'map'; }
+    sfx.page();
+    return;
+  }
   if (G.nb.open) {
     updateNotebook(G, I);
     return; // time stops while you read
@@ -312,6 +393,10 @@ export function update(G, dt, I) {
 
   G.t += dt;
   updateWorld(G, dt, I);
+  // for the touch buttons, so they can say what E does right now
+  const nn = nearest(G);
+  G.nearName = nn ? nn.name : null;
+  G.atHome = atHome(G);
   if (G.mode === 'dusk') updateDusk(G, dt, I);
   else if (G.mode === 'morning') updateMorning(G, dt, I);
 }
@@ -980,6 +1065,7 @@ export function draw(ctx, G) {
     drawGuide(ctx, G);
   }
   if (G.card) drawCard(ctx, G);
+  if (G.touch) drawTouchButtons(ctx, G, (G.tb = touchButtons(G)), G.tbHeld);
 }
 
 // ---------------------------------------------------------------- the guided first morning
@@ -1006,6 +1092,15 @@ function updateGuide(G, dt) {
   if (g.step === 'done' && g.t > 7) G.guide = null;
 }
 
+const TOUCH_GUIDE = {
+  'STAND BY SOMEONE. OPEN YOUR NOTEBOOK [N].': 'STAND BY SOMEONE. OPEN YOUR NOTEBOOK.',
+  'DOES IT STILL MATCH? [N] CLOSE': 'DOES IT STILL MATCH? THEN CLOSE IT.',
+  'WALK AND [E] TALK. THEY BLAME EACH OTHER.': 'TAP PEOPLE TO TALK. THEY BLAME EACH OTHER.',
+  'FOUND IT? STAND CLOSE, PRESS [B] TWICE.': 'FOUND IT? STAND CLOSE AND RING THE BELL.',
+};
+// On a phone, key hints like [E] mean nothing: take them out.
+const tk = (G, s) => (G.touch ? s.replace(/\s*\[[A-Z ]+\]\s*/g, ' ').replace(/\s+([.?])/g, '$1').trim() : s);
+
 function guideText(G) {
   const g = G.guide;
   if (!g || G.card) return null;
@@ -1019,17 +1114,18 @@ function guideText(G) {
 }
 
 function drawGuide(ctx, G) {
-  const lines = guideText(G);
-  if (!lines) return;
+  const raw = guideText(G);
+  if (!raw) return;
+  const lines = G.touch ? raw.map((l) => TOUCH_GUIDE[l] || tk(G, l)) : raw;
   const w = Math.max(...lines.map((l) => textWidth(l))) + 10;
   const x = Math.round(VW / 2 - w / 2);
-  const y = G.nb.open ? VH - lines.length * 7 - 4 : 11;
+  const y = G.nb.open ? VH - lines.length * 7 - 4 : G.touch ? 26 : 11;
   ctx.fillStyle = 'rgba(16,14,10,0.88)';
   ctx.fillRect(x, y, w, lines.length * 7 + 4);
   ctx.fillStyle = '#e8c860';
   ctx.fillRect(x, y, 1, lines.length * 7 + 4);
   lines.forEach((l, i) => drawText(ctx, l, x + 5, y + 3 + i * 7, i === 0 ? '#f0e0b0' : '#c8bc98'));
-  if (G.guide.step !== 'done' && !G.nb.open) drawText(ctx, '[ESC] SKIP', VW - 2 - textWidth('[ESC] SKIP'), y + lines.length * 7 + 6, '#6a6458');
+  if (G.guide.step !== 'done' && !G.nb.open && !G.touch) drawText(ctx, '[ESC] SKIP', VW - 2 - textWidth('[ESC] SKIP'), y + lines.length * 7 + 6, '#6a6458');
 }
 
 function drawHud(ctx, G) {
@@ -1063,9 +1159,9 @@ function drawHud(ctx, G) {
   // bottom hint
   if (G.nb.open) return;
   let hint = null;
-  if (G.confirm) hint = G.confirm.text;
-  else if (G.toast && G.time < G.toast.until) hint = G.toast.text;
-  else {
+  if (G.confirm) hint = G.touch ? G.confirm.text.replace(/\s*\[.*$/, '') : G.confirm.text; // YES/NO are buttons
+  else if (G.toast && G.time < G.toast.until) hint = tk(G, G.toast.text);
+  else if (!G.touch) { // on a phone you just tap them, so these go without saying
     const n = nearest(G);
     if (n) hint = G.mode === 'morning' && G.rings > 0 ? `${n.name}  [E] GREET  [B] RING` : `${n.name}  [E] GREET`;
     else if (atHome(G)) hint = '[E] GO INSIDE';
@@ -1073,9 +1169,11 @@ function drawHud(ctx, G) {
   }
   if (hint) {
     const w = textWidth(hint) + 6;
+    // on a phone the bottom-right corner holds the action button, so the hint sits left
+    const cx = G.touch ? Math.min(VW / 2, 3 + w / 2) : VW / 2;
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillRect(Math.round(VW / 2 - w / 2), VH - 9, w, 9);
-    drawTextCentered(ctx, hint, VW / 2, VH - 7, G.confirm ? '#f0d070' : '#d8d8d8');
+    ctx.fillRect(Math.round(cx - w / 2), VH - 9, w, 9);
+    drawTextCentered(ctx, hint, cx, VH - 7, G.confirm ? '#f0d070' : '#d8d8d8');
   }
 }
 
@@ -1151,7 +1249,10 @@ function drawCard(ctx, G) {
   const k = Math.min(1, (G.time - c.start) / 0.4);
   ctx.fillStyle = `rgba(0,0,0,${0.82 * k})`;
   ctx.fillRect(0, 0, VW, VH);
-  const lines = c.lines.flatMap((l) => (l ? wrap(l, 38) : ['']));
+  // on a phone, lines of key hints go (the buttons show the choices)
+  const src = G.touch ? c.lines.filter((l) => !/^\S*\[/.test(l) && !/^NIGHT: \[/.test(l)) : c.lines;
+  while (src.length && src[src.length - 1] === '') src.pop();
+  const lines = src.flatMap((l) => (l ? wrap(l, 38) : ['']));
   const top = Math.round(VH / 2 - (lines.length * 7 + 14) / 2);
   drawTextCentered(ctx, c.title, VW / 2, top, '#e0d0b0', 1);
   ctx.fillStyle = '#5a5048';
@@ -1262,14 +1363,15 @@ function drawNight(ctx, G) {
   ctx.fillRect(0, 0, VW, 9);
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
-  let hint = '[UP] WIPE GLASS  [HOLD SPACE] WAIT';
+  let hint = say2(G, '[UP] WIPE GLASS  [HOLD SPACE] WAIT', 'HOLD THE GLASS TO WIPE IT');
   if (S.waiting) hint = 'WAITING FOR MORNING >>';
-  if (S.knock && S.knock.t > 1.4) hint = '[E] OPEN THE DOOR';
+  if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   else if (S.noticed && S.freeze > 0) hint = 'IT SEES YOU.';
   const w2 = textWidth(hint) + 6;
+  const cx = G.touch ? Math.min(VW / 2, 3 + w2 / 2) : VW / 2; // the button is bottom-right
   ctx.fillStyle = 'rgba(0,0,0,0.8)';
-  ctx.fillRect(Math.round(VW / 2 - w2 / 2), VH - 9, w2, 9);
-  drawTextCentered(ctx, hint, VW / 2, VH - 7, S.knock ? '#e0a070' : '#9098b0');
+  ctx.fillRect(Math.round(cx - w2 / 2), VH - 9, w2, 9);
+  drawTextCentered(ctx, hint, cx, VH - 7, S.knock ? '#e0a070' : '#9098b0');
 }
 
 // One tentacle: a wobbling chain of pixel blobs from a base along a direction, thick to thin.
@@ -1506,19 +1608,19 @@ function drawEnding(ctx, G) {
     drawTextCentered(ctx, `${left - back} NEIGHBOUR${left - back === 1 ? '' : 'S'} WAVE${left - back === 1 ? 'S' : ''} AT YOU.`, VW / 2, 33, '#d0c8b8');
     const lost = G.neighbours.filter((n) => n.state === 'gone').length;
     drawTextCentered(ctx, back ? `${back} MORE WALK${back === 1 ? 'S' : ''} UP OUT OF THE WATER.` : lost ? `${lost} STAY${lost === 1 ? 'S' : ''} UNDER THE LAKE FOR GOOD.` : 'NOBODY WAS LEFT UNDER THE LAKE.', VW / 2, 40, '#a8b0a8');
-    if (G.t > 3) drawTextCentered(ctx, '[N] ONE PAGE UNREAD  [ENTER] AGAIN', VW / 2, 92, '#b0a890');
+    if (G.t > 3) drawTextCentered(ctx, say2(G, '[N] ONE PAGE UNREAD  [ENTER] AGAIN', 'TAP TO PLAY AGAIN'), VW / 2, 92, '#b0a890');
   } else if (G.ending === 'hollow') {
     drawTextCentered(ctx, 'HOLLOW TOWN', VW / 2, 13, '#c8d4d0', 2);
     drawTextCentered(ctx, 'THE WHOLE STREET TURNS TO LOOK AT YOU.', VW / 2, 26, '#a8b4b0');
     drawTextCentered(ctx, `YOU FOUND ${G.stats.found}. ${copies(G).length} STILL WALK AMONG THEM.`, VW / 2, 33, '#a8b4b0');
     drawTextCentered(ctx, 'THE ONES UNDER THE LAKE STAY THERE.', VW / 2, 40, '#8a9490');
-    if (G.t > 2) drawTextCentered(ctx, '[ENTER] TRY AGAIN', VW / 2, 92, '#8a9490');
+    if (G.t > 2) drawTextCentered(ctx, say2(G, '[ENTER] TRY AGAIN', 'TAP TO TRY AGAIN'), VW / 2, 92, '#8a9490');
   } else {
     drawTextCentered(ctx, 'STILLWATER', VW / 2, 13, '#c8d4d0', 2);
     drawTextCentered(ctx, 'YOU WERE THE FIRST ONE.', VW / 2, 26, '#a8b4b0');
     drawTextCentered(ctx, 'THEY KNEW. THEY WERE TOO KIND TO SAY.', VW / 2, 33, '#a8b4b0');
     drawTextCentered(ctx, "THAT'S WHY IT NEVER TOOK YOU.", VW / 2, 40, '#8a9490');
-    if (G.t > 3) drawTextCentered(ctx, '[ENTER] AGAIN', VW / 2, 92, '#8a9490');
+    if (G.t > 3) drawTextCentered(ctx, say2(G, '[ENTER] AGAIN', 'TAP TO PLAY AGAIN'), VW / 2, 92, '#8a9490');
   }
 }
 
@@ -1531,10 +1633,10 @@ function drawTitle(ctx, G) {
   drawTextCentered(ctx, 'STILLWATER', VW / 2, 19, '#d8e0dc', 3);
   drawTextCentered(ctx, 'EIGHT NEIGHBOURS. FIVE NIGHTS.', VW / 2, 40, '#a8b4b0');
   drawTextCentered(ctx, 'SOMETHING COMES UP FROM THE LAKE.', VW / 2, 47, '#a8b4b0');
-  if (Math.floor(G.time * 1.5) % 2) drawTextCentered(ctx, 'PRESS ENTER', VW / 2, 55, '#e0d0a0');
+  if (Math.floor(G.time * 1.5) % 2) drawTextCentered(ctx, say2(G, 'PRESS ENTER', 'TAP TO START'), VW / 2, 55, '#e0d0a0');
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillRect(0, VH - 9, VW, 9);
-  drawTextCentered(ctx, '[M] SOUND ON/OFF  [H] HELP  HEADPHONES', VW / 2, VH - 7, '#7a8480');
+  drawTextCentered(ctx, say2(G, '[M] SOUND ON/OFF  [H] HELP  HEADPHONES', 'BEST WITH HEADPHONES'), VW / 2, VH - 7, '#7a8480');
 }
 
 // For testing from the console: stillwaterDebug.ending('clear') etc.

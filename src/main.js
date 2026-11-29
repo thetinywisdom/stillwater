@@ -15,10 +15,10 @@ const KEYMAP = {
   ArrowUp: 'up', w: 'up', W: 'up',
   ArrowDown: 'down', s: 'down', S: 'down',
   e: 'e', E: 'e', h: 'h', H: 'h', b: 'b', B: 'b', n: 'n', N: 'n', m: 'm', M: 'm', t: 't', T: 't',
-  ' ': 'space', Enter: 'enter', Escape: 'esc',
+  ' ': 'space', Enter: 'enter', Escape: 'esc', p: 'map', P: 'map',
 };
 
-const input = { down: new Set(), pressed: new Set(), click: null };
+const input = { down: new Set(), pressed: new Set(), click: null, hold: null };
 let audioStarted = false;
 
 // Sound starts on the first tap or key press (browsers block it before that).
@@ -58,13 +58,18 @@ const seed = params.has('seed') ? Number(params.get('seed')) : null;
 const speed = Number(params.get('speed') || 1); // ?speed=4 for testing
 const G = createGame(seed);
 window.stillwater = G; // handy for poking at in the console
+// touch screens get tap controls and pixel buttons (see touchui.js)
+G.touch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'touch') G.touch = true; });
 window.stillwaterDebug = debug(G);
 
 function fit() {
   const box = canvas.parentElement;
   const w = box === document.body ? innerWidth : box.clientWidth;
   const h = box === document.body ? innerHeight : box.clientHeight || innerHeight;
-  const s = Math.max(1, Math.floor(Math.min(w / VW, h / VH)));
+  // fill the space; whole-number zoom only once it's big enough that the difference doesn't show
+  let s = Math.min(w / VW, h / VH);
+  s = s >= 4 ? Math.floor(s) : Math.max(1, s);
   canvas.style.width = `${VW * s}px`;
   canvas.style.height = `${VH * s}px`;
 }
@@ -77,11 +82,17 @@ addEventListener('pointerdown', () => {
 });
 fit();
 
-// Clicks, in the notebook's fine pixels (384x240)
-canvas.addEventListener('pointerdown', (ev) => {
+// Taps and clicks, in the notebook's fine pixels (384x240). On a phone held upright the
+// page is turned on its side (body.rot), so the tap is turned back with it.
+const toCanvas = (ev) => {
   const r = canvas.getBoundingClientRect();
-  input.click = { x: ((ev.clientX - r.left) / r.width) * VW * HI, y: ((ev.clientY - r.top) / r.height) * VH * HI };
-});
+  let u = (ev.clientX - r.left) / r.width, v = (ev.clientY - r.top) / r.height;
+  if (document.body.classList.contains('rot')) [u, v] = [v, 1 - u];
+  return { x: u * VW * HI, y: v * VH * HI };
+};
+canvas.addEventListener('pointerdown', (ev) => { input.click = toCanvas(ev); input.hold = input.click; });
+canvas.addEventListener('pointermove', (ev) => { if (input.hold) input.hold = toCanvas(ev); });
+for (const t of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(t, () => { input.hold = null; });
 
 let last = performance.now();
 function frame(now) {

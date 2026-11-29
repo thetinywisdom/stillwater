@@ -97,6 +97,7 @@ export function drawNotebook(ctx, G) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
   R(ctx, 0, 0, NW, NH, 'rgba(0,0,0,0.62)');
+  TOUCH = !!G.touch;
   const v = G.nb.view;
   G.nb.tabs = null; G.nb.mapTab = null; G.nb.hits = null;
   if (v === 'own') drawOwnPage(ctx, G);
@@ -115,7 +116,8 @@ function spread(g) {
   R(g, 64, 26, 1, 188, '#d8a8a0'); R(g, 211, 26, 1, 188, '#d8a8a0');
 }
 
-const footer = (g, s) => T(g, s, 72, 202, FAINT);
+let TOUCH = false; // on a phone the key hints go: there are buttons instead
+const footer = (g, s) => TOUCH || T(g, s, 72, 202, FAINT);
 
 // A paper tab sticking out of the book's edge. Returns its rectangle, for clicks.
 function tab(g, s, x, y, alignRight) {
@@ -540,7 +542,7 @@ function drawMap(ctx, G) {
     const msg = 'SOAKED. THE PHOTOS DRY BY DUSK.';
     R(g, MX + 10, MY + 36, W(msg) + 8, 11, '#ece4ca'); T(g, msg, MX + 14, MY + 39, PENCIL);
   }
-  TC(g, '[ARROWS] PICK  [ENTER] OPEN  [T] WHO SAID WHAT  [N] CLOSE', NW / 2, MY + MH + 4, '#c8c0b0');
+  if (!TOUCH) TC(g, '[ARROWS] PICK  [ENTER] OPEN  [T] WHO SAID WHAT  [N] CLOSE', NW / 2, MY + MH + 4, '#c8c0b0');
 }
 
 // Where you are on the shore road: between the two houses you're walking between.
