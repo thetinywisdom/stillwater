@@ -1,4 +1,5 @@
 // Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
+import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock } from './tutorial.js';
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap, setProperNouns } from './font.js';
 import {
@@ -81,7 +82,7 @@ const reals = (G) => G.neighbours.filter((n) => n.state === 'real');
 function later(G, delay, fn) { G.pending.push({ at: G.time + delay, fn }); }
 
 function showCard(G, title, lines, opts = {}) {
-  G.card = { title, lines, start: G.time, minT: opts.minT ?? 0.8, maxT: opts.maxT ?? 6, onClose: opts.onClose, choices: opts.choices };
+  G.card = { title, lines, start: G.time, minT: opts.minT ?? 0.8, maxT: opts.maxT ?? Infinity, onClose: opts.onClose, choices: opts.choices };
 }
 
 function toast(G, text, dur = 2.6) { G.toast = { text, until: G.time + dur }; }
@@ -149,6 +150,11 @@ function startDusk(G) {
   if (back.length) {
     lines.unshift(`${back.map((n) => n.name).join(' AND ')} CAME BACK UP FROM THE LAKE.`, 'ASK WHAT THEY SAW DOWN THERE.', '');
   }
+  if (G.night === 1) {
+    const P = doorX(0) + 6;
+    startTutorial(G, living(G).slice().sort((a, b) => Math.abs(wdx(a.x, P)) - Math.abs(wdx(b.x, P)))[0]);
+  }
+  if (G.tut) return showCard(G, 'DUSK, NIGHT 1', ['SOMETHING COMES UP FROM THE LAKE.', 'IT COPIES YOUR NEIGHBOURS.']);
   showCard(G, `DUSK, NIGHT ${G.night}`, lines.concat(['', say2(G, '[ARROWS] WALK  [E] GREET  [N] NOTEBOOK', 'TAP SOMEONE TO GREET THEM.')]));
 }
 
@@ -176,6 +182,7 @@ function startNight(G) {
     lightsOff: Array.from({ length: HOUSES }, (_, i) => 0.3 + rng.next() * 0.45), squeakT: 0, rose: false,
   };
   setDrone(0.9);
+  if (G.tut) return showCard(G, `NIGHT ${G.night}`, ['STAY INSIDE. DO NOT OPEN THE DOOR.']);
   showCard(G, `NIGHT ${G.night}`, [
     'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
     '[HOLD UP] WIPE THE GLASS', '[HOLD SPACE] WAIT FOR MORNING',
@@ -207,8 +214,7 @@ function startMorning(G) {
   G.after = null;
   G.quiet = false;
   G.townAt = TOWN_RINGS_AT;
-  G.guide = G.night === 1 && !guided() ? { step: 'open', t: 0, tell: [...(copies(G)[0]?.tells || [])][0] } : null;
-  if (G.guide) G.townAt = Infinity; // nobody rushes you while you learn
+  if (G.tut) G.townAt = Infinity; // nobody rushes you while you learn
   G.townWarned = 0;
   G.argueAt = 8 + G.rng.next() * 8;
   G.argueAgain = true;
@@ -219,6 +225,7 @@ function startMorning(G) {
   G.resolving = false;
   setDrone(0.45);
   const c = G.rings;
+  if (G.tut) return showCard(G, `MORNING ${G.night}`, ['ONE OF THEM CAME BACK AS A COPY.', 'YOU HAVE ONE RING OF THE BELL.']);
   showCard(G, `MORNING ${G.night}`, [
     `${c === 1 ? 'ONE OF THEM IS' : `${c} OF THEM ARE`} NOT WHO THEY WERE.`,
     `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
@@ -340,7 +347,18 @@ export function update(G, dt, I) {
   I = touchInput(G, I);
   for (const p of G.pending.slice()) if (G.time >= p.at) { G.pending.splice(G.pending.indexOf(p), 1); p.fn(); }
   typeBubbles(G);
+  if (G.tut && !G.card) {
+    const nn = G.mode === 'dusk' || G.mode === 'morning' ? nearest(G) : null;
+    updateTutorial(G, dt, { nearId: nn ? nn.id : null, esc: I.pressed.has('esc') && !G.nb.open && !G.confirm });
+    if (!G.tut && G.mode === 'morning' && G.townAt === Infinity) G.townAt = G.t + TOWN_RINGS_AT;
+  }
 
+  if (I.pressed.has('h') && !G.card && (G.mode === 'dusk' || G.mode === 'morning')) {
+    if (G.nb.open && G.nb.view === 'rules') G.nb.open = false;
+    else { G.nb.open = true; G.nb.view = 'rules'; }
+    sfx.page();
+    return;
+  }
   if (I.pressed.has('h') && !G.card && G.mode !== 'ending') {
     showCard(G, 'HOW TO PLAY', [
       'DUSK: GREET EVERYONE, TAKE NOTES.',
@@ -386,7 +404,6 @@ export function update(G, dt, I) {
   if (G.mode === 'ending') return updateEnding(G, dt, I);
 
   // notebook overlay (dusk/morning)
-  if (G.mode === 'morning') updateGuide(G, dt);
   if (I.pressed.has('map')) { // straight to the folded map
     if (G.nb.open && G.nb.view === 'map') G.nb.open = false;
     else { if (!G.nb.open) openNotebook(G, null); G.nb.view = 'map'; }
@@ -399,7 +416,7 @@ export function update(G, dt, I) {
   }
   if (I.pressed.has('n')) { openNotebook(G, nearest(G)); sfx.page(); return; }
 
-  G.t += dt;
+  if (!tutHoldsClock(G)) G.t += dt;
   updateWorld(G, dt, I);
   // for the touch buttons, so they can say what E does right now
   const nn = nearest(G);
@@ -756,7 +773,6 @@ function updateMorning(G, dt, I) {
     if (I.pressed.has('b')) toast(G, 'THE BELL IS QUIET UNTIL TOMORROW.');
   }
   if (I.pressed.has('esc')) {
-    if (!G.confirm && G.guide && G.guide.step !== 'done') { G.guide = null; setGuided(); G.townAt = G.t + TOWN_RINGS_AT; }
     G.confirm = null;
   }
   if (I.pressed.has('b') && G.rings > 0 && !G.resolving) {
@@ -1082,71 +1098,41 @@ export function draw(ctx, G) {
     drawBubbles(ctx, G);
     drawHud(ctx, G);
     if (G.nb.open) drawNotebook(ctx, G);
-    drawGuide(ctx, G);
   }
   if (G.card) drawCard(ctx, G);
   drawTouchButtons(ctx, G, (G.tb = touchButtons(G)), G.tbHeld);
+  if (G.tut && G.mode !== 'title' && G.mode !== 'ending') drawTutorial(ctx, G, tutorialTargets(G));
 }
 
-// ---------------------------------------------------------------- the guided first morning
-
-const GUIDE_KEY = 'stillwater-guided';
-function guided() { try { return localStorage.getItem(GUIDE_KEY) === '1'; } catch (_) { return false; } }
-function setGuided() { try { localStorage.setItem(GUIDE_KEY, '1'); } catch (_) { /* private mode */ } }
-
-// A nudge towards the copy's most obvious tell, without naming them.
-const TELL_HINT = {
-  tall: 'SOMEONE IS A PIXEL TALLER THAN YOUR NOTES.',
-  wet: 'SOMEONE IS DRIPPING. LOOK FOR WET PRINTS.',
-  wrongSpot: 'SOMEONE STANDS WHERE THEY NEVER STOOD.',
-};
-
-function updateGuide(G, dt) {
-  const g = G.guide;
-  if (!g) return;
-  g.t += dt;
-  const next = (step) => { g.step = step; g.t = 0; sfx.page(); };
-  if (g.step === 'open' && G.nb.open) next('read');
-  else if (g.step === 'read' && !G.nb.open) next('hunt');
-  if (g.step !== 'done' && G.resolving) { next('done'); setGuided(); }
-  if (g.step === 'done' && g.t > 7) G.guide = null;
+// What the tutorial's arrow should point at right now.
+function tutorialTargets(G) {
+  const T = G.tut, k = { people: [] };
+  const street = G.mode === 'dusk' || G.mode === 'morning';
+  const btn = (key, top) => (G.tb || []).find((b) => b.key === key && (top === undefined || (b.y < 60) === top));
+  const onScreen = (n) => { const x = screenX(G, n.x) + 2; return x > 4 && x < VW - 4 ? { x, top: (n.y ?? FOOT) - observed(n).h } : null; };
+  if (street) {
+    const all = living(G);
+    k.met = all.filter((n) => G.notebook[n.id]).length;
+    k.unmet = all.length - k.met;
+  }
+  if (!street || G.nb.open) {
+    if (T.step === 4 || T.step === 7) k.button = btn('n', false);
+    if (T.step === 6) k.button = btn('space');
+    return k;
+  }
+  const t = G.neighbours[T.target];
+  if ((T.step === 1 || T.step === 2) && t) { const p = onScreen(t); if (p) k.people.push(p); }
+  if (T.step === 3 || T.step === 7) k.button = btn('n', true);
+  if (T.step === 5) {
+    if (k.unmet) for (const n of living(G)) { if (!G.notebook[n.id] && !n.dissolve && !n.rise) { const p = onScreen(n); if (p) k.people.push(p); } }
+    else { const x = screenX(G, doorX(0)); if (x > 4 && x < VW - 4) k.door = { x, top: FOOT - 26 }; }
+  }
+  if (T.step === 8) k.button = btn('b');
+  return k;
 }
 
-const TOUCH_GUIDE = {
-  'STAND BY SOMEONE. OPEN YOUR NOTEBOOK [N].': 'STAND BY SOMEONE. OPEN YOUR NOTEBOOK.',
-  'DOES IT STILL MATCH? [N] CLOSE': 'DOES IT STILL MATCH? THEN CLOSE IT.',
-  'WALK AND [E] TALK. THEY BLAME EACH OTHER.': 'TAP PEOPLE TO TALK. THEY BLAME EACH OTHER.',
-  'FOUND IT? STAND CLOSE, PRESS [B] TWICE.': 'FOUND IT? STAND CLOSE AND RING THE BELL.',
-};
 // On a phone, key hints like [E] mean nothing: take them out.
 const tk = (G, s) => (G.touch ? s.replace(/\s*\[[A-Z ]+\]\s*/g, ' ').replace(/\s+([.?])/g, '$1').trim() : s);
-
-function guideText(G) {
-  const g = G.guide;
-  if (!g || G.card) return null;
-  switch (g.step) {
-    case 'open': return ['ONE OF THEM CAME BACK WRONG.', 'STAND BY SOMEONE. OPEN YOUR NOTEBOOK [N].'];
-    case 'read': return ['THIS IS HOW THEY WERE LAST NIGHT.', 'DOES IT STILL MATCH? [N] CLOSE'];
-    case 'hunt': return [TELL_HINT[g.tell] || 'ONE OF THEM GETS SOMETHING WRONG.', 'WALK AND [E] TALK. THEY BLAME EACH OTHER.', 'FOUND IT? STAND CLOSE, PRESS [B] TWICE.'];
-    case 'done': return ['ONE RING PER COPY, EVERY MORNING.', "TOMORROW YOU'RE ON YOUR OWN."];
-  }
-  return null;
-}
-
-function drawGuide(ctx, G) {
-  const raw = guideText(G);
-  if (!raw) return;
-  const lines = G.touch ? raw.map((l) => TOUCH_GUIDE[l] || tk(G, l)) : raw;
-  const w = Math.max(...lines.map((l) => textWidth(l))) + 10;
-  const x = Math.round(VW / 2 - w / 2);
-  const y = G.nb.open ? VH - lines.length * 7 - 4 : G.touch ? 26 : 11;
-  ctx.fillStyle = 'rgba(16,14,10,0.88)';
-  ctx.fillRect(x, y, w, lines.length * 7 + 4);
-  ctx.fillStyle = '#e8c860';
-  ctx.fillRect(x, y, 1, lines.length * 7 + 4);
-  lines.forEach((l, i) => drawText(ctx, l, x + 5, y + 3 + i * 7, i === 0 ? '#f0e0b0' : '#c8bc98'));
-  if (G.guide.step !== 'done' && !G.nb.open && !G.touch) drawText(ctx, '[ESC] SKIP', VW - 2 - textWidth('[ESC] SKIP'), y + lines.length * 7 + 6, '#6a6458');
-}
 
 function drawHud(ctx, G) {
   ctx.fillStyle = '#000';
@@ -1287,6 +1273,10 @@ function drawCard(ctx, G) {
   ctx.fillStyle = '#5a5048';
   ctx.fillRect(VW / 2 - 20, top + 8, 40, 1);
   lines.forEach((l, i) => drawTextCentered(ctx, l, VW / 2, top + 14 + i * 7, l.startsWith('[') ? '#8a8478' : '#c8c0b0'));
+  // a card waits for you to read it; it only goes when you say so
+  if (!c.choices && c.maxT === Infinity && G.time - c.start > c.minT) {
+    drawTextCentered(ctx, G.touch ? 'TAP TO CONTINUE' : '[E] CONTINUE', VW / 2, top + 14 + lines.length * 7 + 6, '#e8c860');
+  }
 }
 
 let SIL = null;

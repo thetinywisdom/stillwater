@@ -84,6 +84,8 @@ export function updateNotebook(G, I) {
     if (next) { nb.home = ring(nb.home, 1); nb.near = null; turn(); }
     if (I.pressed.has('esc') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
     if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
+  } else if (nb.view === 'rules') {
+    if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
   } else if (nb.view === 'talk') {
     if (I.pressed.has('esc') || I.pressed.has('t') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
   }
@@ -100,6 +102,7 @@ export function drawNotebook(ctx, G) {
   const v = G.nb.view;
   G.nb.tabs = null; G.nb.mapTab = null; G.nb.hits = null;
   if (v === 'own') drawOwnPage(ctx, G);
+  else if (v === 'rules') drawRules(ctx, G);
   else if (v === 'map') drawMap(ctx, G);
   else if (G.notebookLost) drawSoaked(ctx, G);
   else if (v === 'talk') drawTalkPage(ctx, G);
@@ -386,6 +389,22 @@ function drawOwnPage(ctx, G) {
   T(g, 'NOBODY COUNTED YOU.', 218, 88, WEIRD);
   T(g, "I DON'T REMEMBER", 218, 124, FAINT);
   T(g, 'WRITING THIS.', 218, 136, FAINT);
+}
+
+// ---- the first page: how to survive, in your own hand. Always there to read again.
+function drawRules(ctx, G) {
+  const g = ctx;
+  spread(g);
+  T(g, 'HOW TO SURVIVE', 72, 42, INK, 2);
+  const block = (x, y, head, lines, col = INK) => {
+    T(g, head, x, y, RED);
+    R(g, x, y + 7, W(head), 1, RED);
+    lines.forEach((l, i) => T(g, l, x, y + 12 + i * 12, col));
+  };
+  block(72, 70, '1. DUSK', ['GREET EVERY NEIGHBOUR.', 'I NOTE HOW EACH ONE LOOKS', 'AND WHERE THEY STAND.', 'BE HOME BEFORE DARK.']);
+  block(72, 142, '2. NIGHT', ['STAY INSIDE.', 'NEVER OPEN THE DOOR.', 'WIPE THE GLASS TO SEE', 'WHO IS OUT THERE.']);
+  block(218, 34, '3. MORNING', ['ONE CAME BACK AS A COPY.', 'A COPY GETS ONE THING', 'WRONG: HEIGHT, COAT, SPOT,', 'WINDOW OR WALK.', 'CHECK THEM WITH MY NOTES.']);
+  block(218, 118, '4. THE BELL', ['STAND BY THE COPY. RING IT.', 'THE TOWN DROWNS WHOEVER', 'I RING AT. RING THE WRONG', 'ONE AND A REAL NEIGHBOUR', 'DROWNS.']);
 }
 
 // ---------------------------------------------------------------- the map

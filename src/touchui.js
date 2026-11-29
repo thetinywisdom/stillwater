@@ -60,8 +60,9 @@ export function touchButtons(G) {
     } else if (G.mode === 'morning') {
       if (G.nearName && G.rings > 0 && !G.resolving && !G.quiet) acts.push({ ic: 'bell', label: 'RING BELL', key: 'b', act: true });
       else if (G.quiet) acts.push({ ic: 'door', label: 'GO HOME', key: 'enter', act: true });
-      if (G.guide && G.guide.step !== 'done' && !acts.length) acts.push({ label: 'SKIP TIPS', key: 'esc' });
-    } else if (G.mode === 'night' && G.ns && !G.ns.opened) {
+    }
+    if (G.tut && G.tut.step < 9 && !G.confirm && !acts.length && G.mode !== 'night') acts.push({ label: 'SKIP TIPS', key: 'esc' });
+    if (G.mode === 'night' && G.ns && !G.ns.opened && !G.confirm) {
       if (G.ns.knock && G.ns.knock.t > 1.4) acts.push({ ic: 'door', label: 'OPEN THE DOOR', key: 'e', act: true });
       else acts.push({ label: G.ns.waiting ? 'WAITING...' : 'HOLD TO WAIT', key: 'space', hold: true, act: true });
     }
