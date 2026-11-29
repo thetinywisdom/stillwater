@@ -1109,7 +1109,7 @@ function tutorialTargets(G) {
   const T = G.tut, k = { people: [] };
   const street = G.mode === 'dusk' || G.mode === 'morning';
   const btn = (key, top) => (G.tb || []).find((b) => b.key === key && (top === undefined || (b.y < 60) === top));
-  const onScreen = (n) => { const x = screenX(G, n.x) + 2; return x > 4 && x < VW - 4 ? { x, top: (n.y ?? FOOT) - observed(n).h } : null; };
+  const onScreen = (n) => { const x = screenX(G, n.x); const top = (n.y ?? FOOT) - observed(n).h; const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until); const under = (G.bubbleRects || []).some((r) => x + 4 > r.x && x - 4 < r.x + r.w && top - 4 > r.y && top - 12 < r.y + r.h); return !talking && !under && x > 4 && x < VW - 4 ? { x, top: (n.y ?? FOOT) - observed(n).h } : null; };
   if (street) {
     const all = living(G);
     k.met = all.filter((n) => G.notebook[n.id]).length;
@@ -1228,7 +1228,10 @@ function drawArgueMarks(ctx, G) {
   for (let i = 0; i < 4; i++) ctx.fillRect(right ? ax - i : ax + i, ay - 3 + i, 1, 7 - i * 2);
 }
 
+// Speech sits over the speaker's head and moves with them. Someone off screen keeps their
+// words to themselves; two bubbles that would overlap stack, the later one higher.
 function drawBubbles(ctx, G) {
+  const placed = (G.bubbleRects = []);
   for (const b of G.bubbles) {
     if (G.time < b.from || G.time > b.until) continue;
     let x, h;
@@ -1240,16 +1243,26 @@ function drawBubbles(ctx, G) {
       x = n.x; h = observed(n).h;
       foot = FOOT + Math.min(6, n.yOff || 0);
     }
+    const sx = Math.round(screenX(G, x));
+    if (sx < 0 || sx >= VW) continue;
     const lines = wrap(b.text, 20);
     const w = Math.max(...lines.map((l) => textWidth(l))) + 4;
     const bh = lines.length * 6 + 3;
-    const sx = screenX(G, x);
-    let bx = Math.round(sx - w / 2);
-    bx = Math.max(1, Math.min(VW - w - 1, bx));
-    const by = foot - h - 4 - bh;
+    const head = foot - h - 2;
+    let bx = Math.max(1, Math.min(VW - w - 1, Math.round(sx - w / 2)));
+    let by = head - 2 - bh;
+    // out of the way of bubbles already drawn
+    for (let tries = 0; tries < 4; tries++) {
+      const hit = placed.find((r) => bx < r.x + r.w + 1 && bx + w + 1 > r.x && by < r.y + r.h + 1 && by + bh + 1 > r.y);
+      if (!hit) break;
+      by = hit.y - bh - 2;
+    }
+    by = Math.max(10, by);
+    placed.push({ x: bx, y: by, w, h: bh });
     ctx.fillStyle = '#e8e4d8';
     ctx.fillRect(bx, by, w, bh);
-    ctx.fillRect(Math.round(sx), by + bh, 1, 2);
+    const tx = Math.max(bx + 1, Math.min(bx + w - 2, sx));
+    ctx.fillRect(tx, by + bh, 1, Math.max(2, head - (by + bh)));
     // only what's been typed so far (the box is sized for the whole line, so it doesn't jump)
     let left = b.shown;
     lines.forEach((l, i) => {
