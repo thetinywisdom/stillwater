@@ -18,7 +18,6 @@ export const NIGHTS = 5;
 const DUSK_LEN = 80; // the first dusk; later ones are shorter
 const DUSK_LATER = 60;
 const TOWN_RINGS_AT = 90; // seconds of morning before the town rings the bell itself
-const QUIET_LEN = 45; // after the last ring, the day passes on its own
 const NIGHT_LEN = 32;
 const PLAYER_SPEED = 34;
 const NEAR = 9;
@@ -78,7 +77,7 @@ const reals = (G) => G.neighbours.filter((n) => n.state === 'real');
 function later(G, delay, fn) { G.pending.push({ at: G.time + delay, fn }); }
 
 function showCard(G, title, lines, opts = {}) {
-  G.card = { title, lines, start: G.time, minT: opts.minT ?? 0.8, maxT: opts.maxT ?? 6, onClose: opts.onClose };
+  G.card = { title, lines, start: G.time, minT: opts.minT ?? 0.8, maxT: opts.maxT ?? 6, onClose: opts.onClose, choices: opts.choices };
 }
 
 function toast(G, text, dur = 2.6) { G.toast = { text, until: G.time + dur }; }
@@ -283,7 +282,14 @@ export function update(G, dt, I) {
     return;
   }
 
-  if (G.card) {
+  if (G.card && G.card.choices) {
+    // a card that waits for you to pick: { key: fn }
+    if (G.time - G.card.start > G.card.minT) {
+      const key = Object.keys(G.card.choices).find((k) => I.pressed.has(k));
+      if (key) { const fn = G.card.choices[key]; G.card = null; fn(); }
+    }
+    if (G.card) return;
+  } else if (G.card) {
     const age = G.time - G.card.start;
     if ((age > G.card.minT && (I.pressed.has('enter') || I.pressed.has('e') || I.pressed.has('space'))) || age > G.card.maxT) {
       const cb = G.card.onClose;
@@ -614,7 +620,24 @@ function goQuiet(G) {
   G.confirm = null;
   const plan = planNight(G, G.night + 1);
   G.after = rumours(G, G.rng, living(G), plan);
-  if (G.night < NIGHTS) toast(G, 'THE BELL IS QUIET. TALK, OR GO HOME.', 4);
+  if (G.night >= NIGHTS) return;
+  // let the reactions play out, then ask what you want to do
+  later(G, 3, () => {
+    if (G.mode !== 'morning') return;
+    const c = copies(G).length;
+    showCard(G, 'THE BELL IS QUIET', [
+      c ? `YOU FEEL ${c === 1 ? 'ONE' : c} STILL WATCHING YOU.` : 'NO MORE COPIES TODAY. YOU GOT THEM.',
+      "THERE'S NOTHING LEFT TO RING.",
+      'TALK TO THEM IF YOU LIKE. SOMEONE',
+      'MAY HAVE HEARD ABOUT TONIGHT.',
+      '', '[E] KEEP EXPLORING   [ENTER] GO HOME',
+    ], { choices: { e: () => {}, enter: () => goHome(G) } });
+  });
+}
+
+function goHome(G) {
+  sfx.door();
+  showCard(G, 'THE DAY PASSES', ['YOU LOCK UP AND WAIT FOR DUSK.'], { maxT: 3, onClose: () => endMorning(G) });
 }
 
 function updateMorning(G, dt, I) {
@@ -630,10 +653,7 @@ function updateMorning(G, dt, I) {
       if (n) return ring(G, n, true);
     }
   }
-  if (G.quiet && G.t - G.quietAt > QUIET_LEN && !G.card) {
-    showCard(G, 'THE DAY PASSES', ['THE LIGHT GOES GREY, THEN GOLD.'], { maxT: 3, onClose: () => endMorning(G) });
-    return;
-  }
+  if (G.quiet && I.pressed.has('enter') && !G.card) return goHome(G);
   if (G.lampFail !== null && G.t > G.lampFail && !G.lampToasted) {
     G.lampToasted = true;
     toast(G, 'THE LAMP GUTTERS OUT.', 3);
@@ -1030,6 +1050,7 @@ function drawHud(ctx, G) {
     const n = nearest(G);
     if (n) hint = G.mode === 'morning' && G.rings > 0 ? `${n.name}  [E] GREET  [B] RING` : `${n.name}  [E] GREET`;
     else if (atHome(G)) hint = '[E] GO INSIDE';
+    else if (G.mode === 'morning' && G.quiet) hint = 'DONE FOR TODAY. [ENTER] GO HOME';
   }
   if (hint) {
     const w = textWidth(hint) + 6;
