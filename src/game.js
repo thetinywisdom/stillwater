@@ -2,7 +2,7 @@
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
 import {
-  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet,
+  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet, wrapX, wdx, setRun,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
 } from './world.js';
 import {
@@ -10,7 +10,7 @@ import {
 } from './people.js';
 import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
-import { record, drawNotebook } from './notebook.js';
+import { record, drawNotebook, openNotebook, updateNotebook } from './notebook.js';
 import { sfx, setDrone, blip } from './audio.js';
 import { TELL_TALK, makeMorningTalk, retort, SQUABBLES, duskLine, lakeClue, rumours, reaction } from './talk.js';
 
@@ -47,7 +47,7 @@ function newRun(G, seed) {
   G.fog = makeFog(G.rng);
   G.player = { x: doorX(0), y: FOOT + 2, facing: 'right', moving: false, walkT: 0, stepAcc: 0, h: 15 };
   G.camX = 0;
-  G.nb = { open: false, page: 0 };
+  G.nb = { open: false, view: 'map', home: 1 };
   G.bubbles = [];
   G.card = null;
   G.toast = null;
@@ -303,24 +303,12 @@ export function update(G, dt, I) {
   if (G.mode === 'ending') return updateEnding(G, dt, I);
 
   // notebook overlay (dusk/morning)
-  if (I.pressed.has('n')) {
-    G.nb.open = !G.nb.open;
-    sfx.page();
-    if (G.nb.open) {
-      const near = nearest(G);
-      if (near) G.nb.page = G.neighbours.slice().sort((a, b) => a.home - b.home).indexOf(near);
-      G.nb.near = near ? near.id : null; // who you're standing next to, to compare then and now
-    }
-  }
   if (G.mode === 'morning') updateGuide(G, dt);
   if (G.nb.open) {
-    const order = [0, 1, 2, 3, 4, 5, 6, 7, 9];
-    const at = Math.max(0, order.indexOf(G.nb.page));
-    if (I.pressed.has('left')) { G.nb.page = order[(at + 8) % 9]; sfx.page(); }
-    if (I.pressed.has('right')) { G.nb.page = order[(at + 1) % 9]; sfx.page(); }
-    if (I.pressed.has('esc')) G.nb.open = false;
+    updateNotebook(G, I);
     return; // time stops while you read
   }
+  if (I.pressed.has('n')) { openNotebook(G, nearest(G)); sfx.page(); return; }
 
   G.t += dt;
   updateWorld(G, dt, I);
@@ -328,12 +316,22 @@ export function update(G, dt, I) {
   else if (G.mode === 'morning') updateMorning(G, dt, I);
 }
 
+// The camera follows you round the loop. camX can run past either end; the scene is drawn
+// in two pieces where the loop joins. camRun never wraps, for the far hills.
+function follow(G) {
+  const c = Math.round(G.player.x - VW / 2);
+  G.camRun = (G.camRun ?? c) + wdx(c, G.camX ?? c);
+  G.camX = c;
+}
+// Where world x lands on screen, taking the short way round.
+const screenX = (G, x) => wdx(x, G.camX + VW / 2) + VW / 2;
+
 function nearest(G) {
   let best = null;
   let bd = NEAR;
   for (const n of living(G)) {
     if (n.dissolve || n.rise) continue;
-    const d = Math.abs(n.x - G.player.x);
+    const d = Math.abs(wdx(n.x, G.player.x));
     if (Math.abs(G.player.y - FOOT) > 7) continue;
     if (d < bd) { bd = d; best = n; }
   }
@@ -354,7 +352,7 @@ function updateWorld(G, dt, I) {
   if (P.moving) {
     P.facing = dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
     const k = dx && dy ? 0.75 : 1;
-    P.x = Math.max(4, Math.min(WORLD_W - 10, P.x + dx * PLAYER_SPEED * k * dt));
+    P.x = wrapX(P.x + dx * PLAYER_SPEED * k * dt); // round the lake: no end to the street
     // across the street: from the pavement by the houses to the lake wall
     P.y = Math.max(GROUND + 5, Math.min(LAKE_Y - 1, P.y + dy * PLAYER_SPEED * 0.6 * k * dt));
     P.walkT += dt;
@@ -362,13 +360,13 @@ function updateWorld(G, dt, I) {
     if (P.stepAcc > 0.24) { P.stepAcc = 0; sfx.step(); }
     if (G.confirm) G.confirm = null;
   }
-  G.camX = Math.max(0, Math.min(WORLD_W - VW, Math.round(P.x - VW / 2)));
+  follow(G);
   const stare = G.time < G.stareUntil;
   stepLake(G, dt);
   updateArgue(G, dt);
   if (G.recoil) {
     G.recoil.t += dt;
-    P.x += (G.recoil.to - P.x) * Math.min(1, dt * 8);
+    P.x = wrapX(P.x + wdx(G.recoil.to, P.x) * Math.min(1, dt * 8));
     P.y += (GROUND + 6 - P.y) * Math.min(1, dt * 8);
     if (G.recoil.t > 0.6) G.recoil = null;
   }
@@ -405,7 +403,7 @@ function wetFx(G, n, dt, wasX) {
   if (n.dripT <= 0) {
     n.dripT = 0.35 + G.rng.next() * 0.4;
     G.parts.push({ kind: 'drip', x: n.x + G.rng.int(0, 4), y: FOOT - 9, vy: 8, life: 2 });
-    const d = Math.abs(n.x - G.player.x);
+    const d = Math.abs(wdx(n.x, G.player.x));
     if (d < 50 && G.rng.chance(0.5)) sfx.drip(1 - d / 50);
   }
   if (n.moving) {
@@ -422,7 +420,7 @@ function stepLake(G, dt) {
       const R = n.rise;
       if (R.t === null) {
         // wait until you're near enough to see it, or a while has passed
-        if (Math.abs(P.x - n.spotX) < 80 || G.t > 20 || G.mode === 'ending') {
+        if (Math.abs(wdx(P.x, n.spotX)) < 80 || G.t > 20 || G.mode === 'ending') {
           R.t = 0;
           n.state = 'real';
           n.tells = new Set();
@@ -479,7 +477,7 @@ function updateArgue(G, dt) {
       G.argueAt = G.argueAgain ? G.t + 30 : Infinity;
       G.argueAgain = false;
       const options = Object.values(G.talk).filter((s) => s.kind === 'accuse' && isHere(G, s.from) && isHere(G, s.to)
-        && Math.abs(G.neighbours[s.from].x - G.neighbours[s.to].x) < 160);
+        && Math.abs(wdx(G.neighbours[s.from].x, G.neighbours[s.to].x)) < 160);
       if (options.length) {
         const s = G.rng.pick(options);
         const a = G.neighbours[s.from], b = G.neighbours[s.to];
@@ -489,7 +487,7 @@ function updateArgue(G, dt) {
     if (G.mode === 'dusk' && G.t > G.argueAt && G.night > 1) {
       G.argueAt = Infinity;
       const ls = G.rng.shuffle(living(G).filter((n) => isHere(G, n.id)));
-      const a = ls[0], b = ls.slice(1).sort((p, q) => Math.abs(p.x - a.x) - Math.abs(q.x - a.x))[0];
+      const a = ls[0], b = ls.slice(1).sort((p, q) => Math.abs(wdx(p.x, a.x)) - Math.abs(wdx(q.x, a.x)))[0];
       if (a && b) {
         // a copy still walking around gets called out; otherwise just frayed nerves
         const c = [a, b].find((n) => n.state === 'copy');
@@ -509,20 +507,20 @@ function updateArgue(G, dt) {
   const { a, b } = A;
   if (!isHere(G, a.id) || !isHere(G, b.id) || G.time > (A.giveUp ??= G.time + 40)) { endArgue(G); return; }
   if (A.phase === 'walk') {
-    const tx = b.x + (a.x < b.x ? -7 : 7);
-    const d = tx - a.x;
+    const side = wdx(a.x, b.x) < 0 ? -7 : 7;
+    const d = wdx(b.x + side, a.x);
     a.facing = d > 0 ? 'right' : 'left';
     if (Math.abs(d) < 1) { A.phase = 'talk'; a.moving = false; }
-    else { a.x += Math.sign(d) * Math.min(Math.abs(d), 22 * dt); a.moving = true; a.walkT += dt; }
+    else { a.x = wrapX(a.x + Math.sign(d) * Math.min(Math.abs(d), 22 * dt)); a.moving = true; a.walkT += dt; }
     b.moving = false;
     return;
   }
   if (A.phase === 'talk') {
-    a.facing = b.x > a.x ? 'right' : 'left';
-    b.facing = a.x > b.x ? 'right' : 'left';
-    const near = Math.abs(G.player.x - b.x) < 70;
+    a.facing = wdx(b.x, a.x) > 0 ? 'right' : 'left';
+    b.facing = wdx(a.x, b.x) > 0 ? 'right' : 'left';
+    const near = Math.abs(wdx(G.player.x, b.x)) < 70;
     if (!near) {
-      if (!A.told && Math.abs(G.player.x - b.x) > 110) { A.told = true; toast(G, `NEIGHBOURS ARGUING BY NO.${b.home}. GO LISTEN.`, 4); }
+      if (!A.told && Math.abs(wdx(G.player.x, b.x)) > 110) { A.told = true; toast(G, `NEIGHBOURS ARGUING BY NO.${b.home}. GO LISTEN.`, 4); }
       return;
     }
     A.wait -= dt;
@@ -596,7 +594,7 @@ function greet(G, n, words) {
   say(G, n.id, reply, 0.7, 3);
   if (n.tells.has('echo')) later(G, 0.7, () => sfx.drip(0.6));
   if (G.mode === 'dusk' && !G.notebookLost) {
-    if (record(G.notebook, n, observed(n))) later(G, 1.2, () => { toast(G, `${n.name} NOTED IN YOUR BOOK. [N]`); sfx.page(); });
+    if (record(G.notebook, n, observed(n), G.night)) later(G, 1.2, () => { toast(G, `${n.name} NOTED IN YOUR BOOK. [N]`); sfx.page(); });
   }
 }
 
@@ -733,8 +731,8 @@ function ring(G, n, byTown = false) {
       if (friend && !byTown) friend.sulk = true;
     }
     // the street reacts, nearest first
-    const near = living(G).filter((m) => m !== n && !m.dissolve && Math.abs(m.x - n.x) < 90)
-      .sort((a, b) => Math.abs(a.x - n.x) - Math.abs(b.x - n.x)).slice(0, 3);
+    const near = living(G).filter((m) => m !== n && !m.dissolve && Math.abs(wdx(m.x, n.x)) < 90)
+      .sort((a, b) => Math.abs(wdx(a.x, n.x)) - Math.abs(wdx(b.x, n.x))).slice(0, 3);
     const after = wasCopy ? 0.9 : GRAB.under + 0.4; // let the screaming finish first
     near.forEach((m, i) => say(G, m.id, m.sulk && !wasCopy ? 'YOU DID THIS.' : reaction(G, m, n, wasCopy, G.talk, G.rng), after + i * 1.1, 2.4));
     later(G, wasCopy ? 2.6 : GRAB.end, () => {
@@ -858,9 +856,9 @@ function updateEnding(G, dt, I) {
     if (n.rise) continue;
     updateNeighbour(n, { dt, t: G.t, playerX: G.player.x, camX: G.camX, stare, rng: G.rng });
   }
-  G.camX = Math.max(0, Math.min(WORLD_W - VW, Math.round(G.player.x - VW / 2)));
+  follow(G);
   if (G.t < 1.5) return;
-  if (G.ending === 'clear' && I.pressed.has('n')) { G.nb.open = true; G.nb.page = 8; sfx.page(); return; }
+  if (G.ending === 'clear' && I.pressed.has('n')) { G.nb.open = true; G.nb.view = 'own'; sfx.page(); return; }
   if (I.pressed.has('enter')) { G.mode = 'title'; G.t = 0; setDrone(0.4); }
 }
 
@@ -885,7 +883,25 @@ function goneHouses(G) {
 }
 
 function drawStreetScene(ctx, G, o) {
+  const c = G.camX;
+  const c0 = wrapX(c), split = WORLD_W - c0;
+  setRun(G.camRun ?? c);
+  if (split >= VW) { G.camX = c0; drawScenePiece(ctx, G, o); }
+  else {
+    for (const [x0, w, cam] of [[0, split, c0], [split, VW - split, c0 - WORLD_W]]) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, w, VH); ctx.clip();
+      G.camX = cam; drawScenePiece(ctx, G, o);
+      ctx.restore();
+    }
+  }
+  G.camX = c;
+  setRun(null);
+}
+
+function drawScenePiece(ctx, G, o) {
   const { camX } = G;
+  // things that move can stand right on the join: draw them where they are nearest this view
+  const at = (x) => camX - (wdx(x, camX + VW / 2) + camX + VW / 2 - x);
   drawSky(ctx, o.light, o.tint);
   drawHills(ctx, camX, o.light);
   drawHouses(ctx, camX, o.light, o.windows, goneHouses(G));
@@ -893,8 +909,8 @@ function drawStreetScene(ctx, G, o) {
   drawLampPosts(ctx, camX, o.light);
   // puddles + footprints
   for (const p of G.parts) {
-    if (p.kind === 'puddle') { ctx.fillStyle = 'rgba(70,110,125,0.8)'; ctx.fillRect(Math.round(p.x - camX) - 5, FOOT - 1, 11, 1); }
-    if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - camX) - 2, FOOT - 1, 2, 1); }
+    if (p.kind === 'puddle') { ctx.fillStyle = 'rgba(70,110,125,0.8)'; ctx.fillRect(Math.round(p.x - at(p.x)) - 5, FOOT - 1, 11, 1); }
+    if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - at(p.x)) - 2, FOOT - 1, 2, 1); }
   }
   // people go on their own layer so lit windows behind them never shine through them
   const ctx0 = ctx;
@@ -908,20 +924,20 @@ function drawStreetScene(ctx, G, o) {
       const o2 = observed(n);
       const h = Math.max(1, Math.round(o2.h * (1 - k)));
       ctx.fillStyle = `rgba(70,110,125,${1 - k * 0.3})`;
-      ctx.fillRect(Math.round(n.x - camX) - 2, FOOT - h, 5, h);
-      ctx.fillRect(Math.round(n.x - camX) - 2 - Math.round(k * 4), FOOT - 1, 5 + Math.round(k * 8), 1);
+      ctx.fillRect(Math.round(n.x - at(n.x)) - 2, FOOT - h, 5, h);
+      ctx.fillRect(Math.round(n.x - at(n.x)) - 2 - Math.round(k * 4), FOOT - 1, 5 + Math.round(k * 8), 1);
       continue;
     }
-    if (!youDrawn && G.player.y < FOOT) { youDrawn = true; drawPlayer(ctx, G.player, camX, G.time); }
+    if (!youDrawn && G.player.y < FOOT) { youDrawn = true; drawPlayer(ctx, G.player, at(G.player.x), G.time); }
     const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until);
-    drawNeighbour(ctx, n, camX, G.time, talking);
+    drawNeighbour(ctx, n, at(n.x), G.time, talking);
   }
   // you're drawn behind the neighbours when further back than them, in front when nearer
-  if (!youDrawn) drawPlayer(ctx, G.player, camX, G.time);
+  if (!youDrawn) drawPlayer(ctx, G.player, at(G.player.x), G.time);
   for (const p of G.parts) {
-    if (p.kind === 'drip') { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(p.x - camX) - 2, Math.round(p.y), 1, 1); }
+    if (p.kind === 'drip') { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(p.x - at(p.x)) - 2, Math.round(p.y), 1, 1); }
   }
-  for (const n of G.neighbours) if (n.sink) drawGrab(ctx, G, n, camX);
+  for (const n of G.neighbours) if (n.sink) drawGrab(ctx, G, n, at(n.x));
   drawLake(ctx, camX, G.time, o.light);
   ctx = ctx0;
   drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1, o.mood, 'windows');
@@ -960,7 +976,7 @@ export function draw(ctx, G) {
     drawArgueMarks(ctx, G);
     drawBubbles(ctx, G);
     drawHud(ctx, G);
-    if (G.nb.open) drawNotebook(ctx, G, G.nb.page);
+    if (G.nb.open) drawNotebook(ctx, G);
     drawGuide(ctx, G);
   }
   if (G.card) drawCard(ctx, G);
@@ -1007,7 +1023,7 @@ function drawGuide(ctx, G) {
   if (!lines) return;
   const w = Math.max(...lines.map((l) => textWidth(l))) + 10;
   const x = Math.round(VW / 2 - w / 2);
-  const y = G.nb.open ? 0 : 11;
+  const y = G.nb.open ? VH - lines.length * 7 - 4 : 11;
   ctx.fillStyle = 'rgba(16,14,10,0.88)';
   ctx.fillRect(x, y, w, lines.length * 7 + 4);
   ctx.fillStyle = '#e8c860';
@@ -1068,7 +1084,7 @@ function drawHud(ctx, G) {
 function drawArgueMarks(ctx, G) {
   const A = G.argue;
   if (!A || A.phase === 'back' || G.nb.open) return;
-  const mid = (A.a.x + A.b.x) / 2 + 2 - G.camX;
+  const mid = screenX(G, A.a.x + wdx(A.b.x, A.a.x) / 2) + 2;
   const top = FOOT - Math.max(observed(A.a).h, observed(A.b).h) - 6;
   const blink = Math.floor(G.time * 4) % 2;
   const talking = G.bubbles.some((b) => (b.who === A.a.id || b.who === A.b.id) && G.time >= b.from && G.time <= b.until);
@@ -1114,12 +1130,13 @@ function drawBubbles(ctx, G) {
     const lines = wrap(b.text, 20);
     const w = Math.max(...lines.map((l) => textWidth(l))) + 4;
     const bh = lines.length * 6 + 3;
-    let bx = Math.round(x - G.camX - w / 2);
+    const sx = screenX(G, x);
+    let bx = Math.round(sx - w / 2);
     bx = Math.max(1, Math.min(VW - w - 1, bx));
     const by = foot - h - 4 - bh;
     ctx.fillStyle = '#e8e4d8';
     ctx.fillRect(bx, by, w, bh);
-    ctx.fillRect(Math.round(x - G.camX), by + bh, 1, 2);
+    ctx.fillRect(Math.round(sx), by + bh, 1, 2);
     // only what's been typed so far (the box is sized for the whole line, so it doesn't jump)
     let left = b.shown;
     lines.forEach((l, i) => {
@@ -1478,7 +1495,7 @@ function drawEnding(ctx, G) {
     // you drip
     if (Math.floor(G.time * 3) % 2) { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(G.player.x - G.camX) + 4, FOOT - 4 + (Math.floor(G.time * 9) % 4), 1, 1); }
   }
-  if (G.nb.open) { drawNotebook(ctx, G, 8); return; }
+  if (G.nb.open) { drawNotebook(ctx, G); return; }
   ctx.fillStyle = 'rgba(0,0,0,0.65)';
   ctx.fillRect(0, 10, VW, 41);
   const left = reals(G).length;

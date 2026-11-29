@@ -2,6 +2,11 @@ import { createGame, update, draw, debug } from './game.js';
 import { initAudio, setMuted, isMuted, setDrone } from './audio.js';
 
 const canvas = document.getElementById('game');
+// The game is drawn at 192x120, but the canvas has twice the pixels so the notebook
+// can use finer handwriting. Everything else is simply drawn at 2x.
+const VW = 192, VH = 120, HI = 2;
+canvas.width = VW * HI;
+canvas.height = VH * HI;
 const ctx = canvas.getContext('2d');
 
 const KEYMAP = {
@@ -9,11 +14,11 @@ const KEYMAP = {
   ArrowRight: 'right', d: 'right', D: 'right',
   ArrowUp: 'up', w: 'up', W: 'up',
   ArrowDown: 'down', s: 'down', S: 'down',
-  e: 'e', E: 'e', h: 'h', H: 'h', b: 'b', B: 'b', n: 'n', N: 'n', m: 'm', M: 'm',
+  e: 'e', E: 'e', h: 'h', H: 'h', b: 'b', B: 'b', n: 'n', N: 'n', m: 'm', M: 'm', t: 't', T: 't',
   ' ': 'space', Enter: 'enter', Escape: 'esc',
 };
 
-const input = { down: new Set(), pressed: new Set() };
+const input = { down: new Set(), pressed: new Set(), click: null };
 let audioStarted = false;
 
 // Sound starts on the first tap or key press (browsers block it before that).
@@ -59,9 +64,9 @@ function fit() {
   const box = canvas.parentElement;
   const w = box === document.body ? innerWidth : box.clientWidth;
   const h = box === document.body ? innerHeight : box.clientHeight || innerHeight;
-  const s = Math.max(1, Math.floor(Math.min(w / canvas.width, h / canvas.height)));
-  canvas.style.width = `${canvas.width * s}px`;
-  canvas.style.height = `${canvas.height * s}px`;
+  const s = Math.max(1, Math.floor(Math.min(w / VW, h / VH)));
+  canvas.style.width = `${VW * s}px`;
+  canvas.style.height = `${VH * s}px`;
 }
 addEventListener('resize', fit);
 if (window.ResizeObserver) new ResizeObserver(fit).observe(canvas.parentElement);
@@ -72,12 +77,20 @@ addEventListener('pointerdown', () => {
 });
 fit();
 
+// Clicks, in the notebook's fine pixels (384x240)
+canvas.addEventListener('pointerdown', (ev) => {
+  const r = canvas.getBoundingClientRect();
+  input.click = { x: ((ev.clientX - r.left) / r.width) * VW * HI, y: ((ev.clientY - r.top) / r.height) * VH * HI };
+});
+
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000) * speed;
   last = now;
   update(G, dt, input);
   input.pressed.clear();
+  input.click = null;
+  ctx.setTransform(HI, 0, 0, HI, 0, 0);
   draw(ctx, G);
   requestAnimationFrame(frame);
 }

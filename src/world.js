@@ -28,6 +28,15 @@ export const doorX = (i) => STREET[i].x + Math.round(STREET[i].w / 2);
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
+// The street goes all the way round the lake, so x wraps: walk past the last house and
+// you're back at your own. wrapX puts x back on the loop; wdx is the shortest way from b to a.
+export const wrapX = (x) => ((x % WORLD_W) + WORLD_W) % WORLD_W;
+export const wdx = (a, b) => { let d = (a - b) % WORLD_W; if (d > WORLD_W / 2) d -= WORLD_W; if (d < -WORLD_W / 2) d += WORLD_W; return d; };
+// Far things (hills, the pine wood) slide by with a camera that never wraps, so they
+// don't jump where the loop joins up.
+let RUN = null;
+export const setRun = (x) => { RUN = x; };
+
 // Brian's trees: a pine wood on the hill behind the town, bare trees between the houses.
 // Each is drawn once, then darkened for distance and for how late it is.
 const TREE_CACHE = new Map();
@@ -49,7 +58,7 @@ const hash = (i) => { const x = Math.sin(i * 91.7 + 3.1) * 43758.5; return x - M
 const PINES = ['cedar', 'fir', 'cedar', 'fir', 'cypress'];
 
 function drawPineWood(ctx, camX, light) {
-  const step = 10, cx = camX * 0.7; // further away, so it slides by slower
+  const step = 10, cx = (RUN ?? camX) * 0.7; // further away, so it slides by slower
   const first = Math.floor((cx - 40) / step);
   for (let i = first; i < first + Math.ceil((VW + 80) / step); i++) {
     const s = treeSprite(PINES[Math.floor(hash(i) * PINES.length)], 1 + (i & 7), '36,46,54', light * 0.75);
@@ -185,7 +194,7 @@ export function drawSky(ctx, light, tint = 'dusk') {
 export function drawHills(ctx, camX, light) {
   ctx.fillStyle = mix([4, 6, 10], [40, 36, 48], light);
   for (let x = 0; x < VW; x++) {
-    const wx = x + Math.round(camX * 0.4); // whole pixels, or the ridge's spikes flicker in and out
+    const wx = x + Math.round((RUN ?? camX) * 0.4); // whole pixels, or the ridge's spikes flicker in and out
     const h = 5 + Math.round(Math.sin(wx * 0.07) * 2 + Math.sin(wx * 0.23) * 1.5 + ((wx * 7) % 3 === 0 ? 2 : 0));
     ctx.fillRect(x, 44 - h, 1, h + 4);
   }
@@ -243,10 +252,11 @@ export function drawLake(ctx, camX, t, light) {
   ctx.fillRect(0, LAKE_Y, VW, VH - LAKE_Y);
   ctx.fillStyle = mix([12, 24, 32], [70, 90, 110], light * 0.8);
   for (let k = 0; k < 50; k++) {
-    const wx = (k * 37 + Math.floor(t * 6) * (k % 3 ? 1 : -1)) % (WORLD_W + 40);
-    const x = wx - camX;
-    if (x < 0 || x > VW) continue;
-    ctx.fillRect(Math.round(x), LAKE_Y + 2 + (k * 7) % (VH - LAKE_Y - 3), 2 + (k % 3), 1);
+    const wx = wrapX(k * 37 + Math.floor(t * 6) * (k % 3 ? 1 : -1));
+    for (const x of [wx - camX, wx - camX - WORLD_W, wx - camX + WORLD_W]) { // the loop: ripples carry on round
+      if (x < 0 || x > VW) continue;
+      ctx.fillRect(Math.round(x), LAKE_Y + 2 + (k * 7) % (VH - LAKE_Y - 3), 2 + (k % 3), 1);
+    }
   }
 }
 
@@ -349,15 +359,15 @@ export function makeFog(rng) {
 export function drawFog(ctx, banks, camX, t, density, color = '150,160,172') {
   if (density <= 0) return;
   for (const b of banks) {
-    const span = WORLD_W + 200;
-    const wx = ((b.x + t * b.v) % span + span) % span - 100;
-    const x = wx - camX;
-    if (x + b.w < -20 || x - b.w > VW + 20) continue;
-    ctx.fillStyle = `rgba(${color},${0.07 * density})`;
-    for (let k = 0; k < 3; k++) {
-      ctx.beginPath();
-      ctx.ellipse(x + k * b.w * 0.25, b.y - k, b.w * (0.6 - k * 0.12), b.h - k, 0, 0, Math.PI * 2);
-      ctx.fill();
+    const wx = wrapX(b.x + t * b.v);
+    for (const x of [wx - camX, wx - camX - WORLD_W, wx - camX + WORLD_W]) { // fog drifts on round the lake
+      if (x + b.w < -20 || x - b.w > VW + 20) continue;
+      ctx.fillStyle = `rgba(${color},${0.07 * density})`;
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.ellipse(x + k * b.w * 0.25, b.y - k, b.w * (0.6 - k * 0.12), b.h - k, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   ctx.fillStyle = `rgba(${color},${0.10 * density})`;

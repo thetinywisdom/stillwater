@@ -1,5 +1,5 @@
 // The neighbours of Stillwater, drawn as Brian's tiny-characters people (about 5 x 15, no eyes).
-import { doorX, LAMPS, LAMP_NAMES, FOOT, WORLD_W } from './world.js';
+import { doorX, LAMPS, LAMP_NAMES, FOOT, WORLD_W, wdx, wrapX } from './world.js';
 import { drawCharacter, randomCharacter, shade, isOld, SKIN_COLORS } from '../lib/tiny-characters/tinyCharacters.js';
 
 // eight coats that are easy to tell apart (the player wears navy)
@@ -174,15 +174,16 @@ const side = (dir) => (dir > 0 ? 'right' : 'left');
 // Move neighbours about their spot. c: { dt, t, playerX, camX, stare, rng }
 export function updateNeighbour(n, c) {
   const o = observed(n);
-  const onScreen = n.x > c.camX - 6 && n.x < c.camX + 198;
+  const inView = (x) => Math.abs(wdx(x, c.camX + 96)) < 102;
+  const onScreen = inView(n.x);
   n.moving = false;
   if (n.tells.has('still')) {
     if (!onScreen) {
       n.relocT -= c.dt;
       if (n.relocT <= 0) {
         n.relocT = 2 + c.rng.next() * 3;
-        const nx = Math.max(8, Math.min(WORLD_W - 12, o.spotX + c.rng.int(-14, 14)));
-        if (nx < c.camX - 6 || nx > c.camX + 198) n.x = nx; // only ever moves out of sight
+        const nx = wrapX(o.spotX + c.rng.int(-14, 14));
+        if (!inView(nx)) n.x = nx; // only ever moves out of sight
       }
     }
   } else if (o.paces) {
@@ -211,7 +212,7 @@ export function updateNeighbour(n, c) {
       n.facing = r < 0.65 ? 'down' : r < 0.8 ? 'up' : side(c.rng.chance(0.5) ? 1 : -1);
     }
   }
-  if (n.tells.has('facesYou') || c.stare) n.facing = side(c.playerX >= n.x ? 1 : -1);
+  if (n.tells.has('facesYou') || c.stare) n.facing = side(wdx(c.playerX, n.x) >= 0 ? 1 : -1);
   if (n.moving) n.walkT += c.dt;
 }
 
