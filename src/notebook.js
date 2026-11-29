@@ -189,6 +189,13 @@ const stampFor = (n) => (n.state === 'gone' ? ['TAKEN', '#c8382c', 0.1]
 
 // ---- the person's page
 
+// A neighbour's accusation, as a line in your notes.
+const SAID = {
+  TALLER: 'LOOKS TALLER', WET: 'IS DRIPPING WET', 'WRONG SPOT': 'IN THE WRONG SPOT', WINDOW: 'LIT THE WRONG WINDOW',
+  'NO STEPS': "FEET DON'T STEP", COAT: 'COAT IS THE WRONG SHADE', 'NEVER MOVES': 'NEVER MOVES', ECHOES: 'REPEATS WHAT I SAY',
+  STARES: 'KEEPS STARING AT ME', 'GUT FEELING': 'JUST A GUT FEELING',
+};
+
 function drawPage(ctx, G) {
   const g = ctx;
   spread(g);
@@ -224,16 +231,21 @@ function drawPage(ctx, G) {
     T(g, `LIGHTS ${e.window === 'L' ? 'LEFT' : 'RIGHT'} WINDOW`, 218, 70, INK);
     T(g, e.paces ? 'PACES ABOUT' : 'STANDS STILL', 218, 82, INK);
     R(g, 218, 94, 110, 1, '#b8ac90');
+    // each part says what it is: what they told you, then what the others say about them
     const log = [];
-    wrap(`"${e.line}"`, 24).forEach((l, i) => log.push([i ? '' : `D${e.met || 1}`, l, QUOTE]));
+    log.push([`DUSK ${e.met || 1}, ${e.name} SAID:`, FAINT]);
+    wrap(`"${e.line}"`, 28).forEach((l) => log.push([l, QUOTE]));
+    let day = 0;
     for (const h of G.heard.filter((x) => x.to === n.id)) {
+      if (h.night !== day) { day = h.night; log.push([`MORNING ${day}, OTHERS SAY:`, FAINT]); }
       const who = G.neighbours[h.from].name;
-      const s = h.kind === 'vouch' ? `${who}: FINE.` : `${who}: ${h.tag}.`;
-      wrap(s, 26).forEach((l, i) => log.push([i ? '' : `M${h.night}`, l, h.kind === 'vouch' ? GREEN : h.tag === 'GUT FEELING' ? PENCIL : RED]));
+      const s = h.kind === 'vouch' ? `${who}: SEEMS FINE` : `${who}: ${SAID[h.tag] || h.tag}`;
+      wrap(s, 28).forEach((l, i) => log.push([i ? ` ${l}` : l, h.kind === 'vouch' ? GREEN : h.tag === 'GUT FEELING' ? PENCIL : RED]));
     }
     const fake = G.fakeNote === n.id;
     const rows = fake ? 5 : 8;
-    log.slice(-rows).forEach(([d, s, col], i) => { T(g, d, 218, 100 + i * 12, FAINT); T(g, s, 232, 100 + i * 12, col); });
+    log.slice(-rows).forEach(([s, col], i) => T(g, s, 218, 100 + i * 12, col));
+    if (!fake && log.length <= 6 && G.heard.some((x) => x.to === n.id)) T(g, 'GREEN: VOUCHED. RED: ACCUSED.', 218, 196, FAINT);
     if (fake) wetNote(g, `THAT'S NOT ${e.name}.`, 222, 172, G.time);
   }
   // the neighbours either side, round the lake
