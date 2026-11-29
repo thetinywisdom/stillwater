@@ -66,6 +66,8 @@ export function touchButtons(G) {
       else acts.push({ label: G.ns.waiting ? 'WAITING...' : 'HOLD TO WAIT', key: 'space', hold: true, act: true });
     }
   }
+  // a button with words needs no picture; icons are only for sound and help
+  for (const b of [...left, ...right, ...acts, ...book]) if (b.label) delete b.ic;
   // lay out
   let x = 3;
   for (const b of left) { b.w = width(b); b.x = x; b.y = TOP; b.h = H; x += b.w + 3; }
