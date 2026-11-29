@@ -756,7 +756,8 @@ function updateNight(G, dt, I) {
     if (k.t > 6.5) { S.knock = null; S.knockAt = null; setDrone(0.9); }
     return;
   }
-  const speed = I.down.has('space') ? 4 : 1;
+  S.waiting = I.down.has('space') && !I.down.has('up');
+  const speed = S.waiting ? 8 : 1;
   if (S.freeze > 0) S.freeze -= dt;
   else S.p += (dt * speed) / NIGHT_LEN;
   if (S.knockAt !== null && S.p >= S.knockAt && !S.knock) {
@@ -1039,10 +1040,10 @@ function drawNight(ctx, G) {
     ctx.clip();
     if (S.noticed && S.freeze > 0) {
       // it turns to look at your window: front on, pale face
-      drawThing(ctx, fig.x - camX, fig.foot, 18, 0);
+      drawThing(ctx, fig.x - camX, fig.foot, 18, 0, G.time, false);
       ctx.fillStyle = '#c8d4d0';
       ctx.fillRect(Math.round(fig.x - camX) - 1, fig.foot - 18, 3, 4);
-    } else drawThing(ctx, fig.x - camX, fig.foot, 18, fig.facing);
+    } else drawThing(ctx, fig.x - camX, fig.foot, 18, fig.facing, G.time, true);
     ctx.restore();
   }
   // condensation on the glass
@@ -1094,7 +1095,8 @@ function drawNight(ctx, G) {
   ctx.fillRect(0, 0, VW, 9);
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
-  let hint = '[UP] WIPE GLASS  [SPACE] WAIT';
+  let hint = '[UP] WIPE GLASS  [HOLD SPACE] WAIT';
+  if (S.waiting) hint = 'WAITING FOR MORNING >>';
   if (S.knock && S.knock.t > 1.4) hint = '[E] OPEN THE DOOR';
   else if (S.noticed && S.freeze > 0) hint = 'IT SEES YOU.';
   const w2 = textWidth(hint) + 6;

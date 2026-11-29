@@ -29,7 +29,7 @@ addEventListener('keydown', startAudio, { once: true });
 // The Sound on / Sound off button, if the page has one (M does the same).
 const soundBtn = document.getElementById('sound');
 if (soundBtn) {
-  soundBtn.addEventListener('click', () => { startAudio(); setMuted(!isMuted()); });
+  soundBtn.addEventListener('click', () => { startAudio(); setMuted(!isMuted()); soundBtn.blur(); }); // so Space isn't caught by the button
   addEventListener('stillwater-sound', (e) => { soundBtn.textContent = e.detail.on ? 'Sound on' : 'Sound off'; soundBtn.setAttribute('aria-pressed', String(e.detail.on)); });
 }
 
