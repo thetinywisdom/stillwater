@@ -521,7 +521,7 @@ function updateArgue(G, dt) {
     b.facing = a.x > b.x ? 'right' : 'left';
     const near = Math.abs(G.player.x - b.x) < 70;
     if (!near) {
-      if (!A.told && Math.abs(G.player.x - b.x) > 110) { A.told = true; toast(G, `RAISED VOICES BY NO.${b.home}.`, 3); }
+      if (!A.told && Math.abs(G.player.x - b.x) > 110) { A.told = true; toast(G, `NEIGHBOURS ARGUING BY NO.${b.home}. GO LISTEN.`, 4); }
       return;
     }
     A.wait -= dt;
@@ -956,6 +956,7 @@ export function draw(ctx, G) {
       o = { mood: fail ? 'rgb(120,126,146)' : 'rgb(160,166,182)', light: fail ? 0.45 : 0.65, tint: 'morning', dark: fail ? 0.32 : 0.12, lamp: 1, flick, fog: 0.6 + G.night * 0.18, windows: windowsFor(G, 1, 'morning') };
     }
     drawStreetScene(ctx, G, o);
+    drawArgueMarks(ctx, G);
     drawBubbles(ctx, G);
     drawHud(ctx, G);
     if (G.nb.open) drawNotebook(ctx, G, G.nb.page);
@@ -1059,6 +1060,42 @@ function drawHud(ctx, G) {
     ctx.fillRect(Math.round(VW / 2 - w / 2), VH - 9, w, 9);
     drawTextCentered(ctx, hint, VW / 2, VH - 7, G.confirm ? '#f0d070' : '#d8d8d8');
   }
+}
+
+// An argument shows itself: angry marks over their heads, and an arrow at the edge of the
+// screen when it's out of sight, so you know where to go.
+function drawArgueMarks(ctx, G) {
+  const A = G.argue;
+  if (!A || A.phase === 'back' || G.nb.open) return;
+  const mid = (A.a.x + A.b.x) / 2 + 2 - G.camX;
+  const top = FOOT - Math.max(observed(A.a).h, observed(A.b).h) - 6;
+  const blink = Math.floor(G.time * 4) % 2;
+  const talking = G.bubbles.some((b) => (b.who === A.a.id || b.who === A.b.id) && G.time >= b.from && G.time <= b.until);
+  if (mid > 2 && mid < VW - 2) {
+    if (talking) return; // their words say it now
+    // a little shout bubble with a red "!!" in it, bobbing
+    const y = top - 9 - (blink ? 1 : 0);
+    const bx = Math.round(mid) - 5;
+    ctx.fillStyle = '#e8e4d8';
+    ctx.fillRect(bx, y, 11, 8);
+    ctx.fillRect(bx + 4, y + 8, 2, 1);
+    ctx.fillRect(bx + 5, y + 9, 1, 1);
+    ctx.fillStyle = '#c8302a';
+    for (const dx of [3, 7]) { ctx.fillRect(bx + dx, y + 1, 1, 4); ctx.fillRect(bx + dx, y + 6, 1, 1); }
+    return;
+  }
+  // off screen: an arrow at the edge pointing the way
+  const right = mid >= VW - 2;
+  const ax = right ? VW - 3 : 2;
+  const ay = 58;
+  const label = `! NO.${A.b.home}`;
+  const tw = textWidth(label);
+  const bx = right ? ax - 6 - tw - 3 : ax + 6;
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillRect(bx - 2, ay - 4, tw + 4, 9);
+  drawText(ctx, label, bx, ay - 2, blink ? '#f07050' : '#f0d070');
+  ctx.fillStyle = blink ? '#f07050' : '#f0d070';
+  for (let i = 0; i < 4; i++) ctx.fillRect(right ? ax - i : ax + i, ay - 3 + i, 1, 7 - i * 2);
 }
 
 function drawBubbles(ctx, G) {
