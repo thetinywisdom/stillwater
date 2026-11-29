@@ -204,6 +204,8 @@ function startMorning(G) {
   G.after = null;
   G.quiet = false;
   G.townAt = TOWN_RINGS_AT;
+  G.guide = G.night === 1 && !guided() ? { step: 'open', t: 0, tell: [...(copies(G)[0]?.tells || [])][0] } : null;
+  if (G.guide) G.townAt = Infinity; // nobody rushes you while you learn
   G.townWarned = 0;
   G.argueAt = 8 + G.rng.next() * 8;
   G.argueAgain = true;
@@ -302,6 +304,7 @@ export function update(G, dt, I) {
       if (near) G.nb.page = G.neighbours.slice().sort((a, b) => a.home - b.home).indexOf(near);
     }
   }
+  if (G.mode === 'morning') updateGuide(G, dt);
   if (G.nb.open) {
     const order = [0, 1, 2, 3, 4, 5, 6, 7, 9];
     const at = Math.max(0, order.indexOf(G.nb.page));
@@ -638,7 +641,10 @@ function updateMorning(G, dt, I) {
   if (G.rings === 0 || G.resolving) {
     if (I.pressed.has('b')) toast(G, 'THE BELL IS QUIET UNTIL TOMORROW.');
   }
-  if (I.pressed.has('esc')) G.confirm = null;
+  if (I.pressed.has('esc')) {
+    if (!G.confirm && G.guide && G.guide.step !== 'done') { G.guide = null; setGuided(); G.townAt = G.t + TOWN_RINGS_AT; }
+    G.confirm = null;
+  }
   if (I.pressed.has('b') && G.rings > 0 && !G.resolving) {
     if (G.confirm && G.confirm.type === 'ring') return ring(G, G.confirm.n);
     const n = nearest(G);
@@ -913,8 +919,59 @@ export function draw(ctx, G) {
     drawBubbles(ctx, G);
     drawHud(ctx, G);
     if (G.nb.open) drawNotebook(ctx, G, G.nb.page);
+    drawGuide(ctx, G);
   }
   if (G.card) drawCard(ctx, G);
+}
+
+// ---------------------------------------------------------------- the guided first morning
+
+const GUIDE_KEY = 'stillwater-guided';
+function guided() { try { return localStorage.getItem(GUIDE_KEY) === '1'; } catch (_) { return false; } }
+function setGuided() { try { localStorage.setItem(GUIDE_KEY, '1'); } catch (_) { /* private mode */ } }
+
+// A nudge towards the copy's most obvious tell, without naming them.
+const TELL_HINT = {
+  tall: 'SOMEONE IS A PIXEL TALLER THAN YOUR NOTES.',
+  wet: 'SOMEONE IS DRIPPING. LOOK FOR WET PRINTS.',
+  wrongSpot: 'SOMEONE STANDS WHERE THEY NEVER STOOD.',
+};
+
+function updateGuide(G, dt) {
+  const g = G.guide;
+  if (!g) return;
+  g.t += dt;
+  const next = (step) => { g.step = step; g.t = 0; sfx.page(); };
+  if (g.step === 'open' && G.nb.open) next('read');
+  else if (g.step === 'read' && !G.nb.open) next('hunt');
+  if (g.step !== 'done' && G.resolving) { next('done'); setGuided(); }
+  if (g.step === 'done' && g.t > 7) G.guide = null;
+}
+
+function guideText(G) {
+  const g = G.guide;
+  if (!g || G.card) return null;
+  switch (g.step) {
+    case 'open': return ['ONE OF THEM CAME BACK WRONG.', 'STAND BY SOMEONE. OPEN YOUR NOTEBOOK [N].'];
+    case 'read': return ['THIS IS HOW THEY WERE LAST NIGHT.', 'DOES IT STILL MATCH? [N] CLOSE'];
+    case 'hunt': return [TELL_HINT[g.tell] || 'ONE OF THEM GETS SOMETHING WRONG.', 'WALK AND [E] TALK. THEY BLAME EACH OTHER.', 'FOUND IT? STAND CLOSE, PRESS [B] TWICE.'];
+    case 'done': return ['ONE RING PER COPY, EVERY MORNING.', "TOMORROW YOU'RE ON YOUR OWN."];
+  }
+  return null;
+}
+
+function drawGuide(ctx, G) {
+  const lines = guideText(G);
+  if (!lines) return;
+  const w = Math.max(...lines.map((l) => textWidth(l))) + 10;
+  const x = Math.round(VW / 2 - w / 2);
+  const y = G.nb.open ? 0 : 11;
+  ctx.fillStyle = 'rgba(16,14,10,0.88)';
+  ctx.fillRect(x, y, w, lines.length * 7 + 4);
+  ctx.fillStyle = '#e8c860';
+  ctx.fillRect(x, y, 1, lines.length * 7 + 4);
+  lines.forEach((l, i) => drawText(ctx, l, x + 5, y + 3 + i * 7, i === 0 ? '#f0e0b0' : '#c8bc98'));
+  if (G.guide.step !== 'done' && !G.nb.open) drawText(ctx, '[ESC] SKIP', VW - 2 - textWidth('[ESC] SKIP'), y + lines.length * 7 + 6, '#6a6458');
 }
 
 function drawHud(ctx, G) {

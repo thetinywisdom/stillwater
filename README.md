@@ -26,6 +26,8 @@ Opening `index.html` straight from disk won't work, because browsers block ES mo
    - When the bell is quiet, people react, and one real neighbour has heard where it goes tonight (copies tell you the wrong house). Go home, or the day passes by itself.
 4. **The lake.** The real person behind a copy is held under the lake, alive. Catch the copy and they walk back out at the next dusk and tell you what they saw down there. Anyone still under after the fifth night stays there.
 
+The first morning is guided: it walks you through opening the notebook, gives you a hint about the copy's most obvious tell, and shows you how to ring. It only appears until you finish it once (Esc skips it). To see it again, clear `stillwater-guided` from the browser's local storage.
+
 ## Controls
 
 | Key | Does |
