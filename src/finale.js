@@ -28,6 +28,9 @@ function cues() {
     [at('knock', 1.6), () => sfx.knock1(1)], [at('knock', 2.2), () => sfx.knock1(1)], [at('knock', 2.8), () => sfx.knock1(1)],
     [at('knock', 4.6), () => sfx.knock1(1.2)],
     [at('open', 0.3), () => sfx.door()],
+    [at('change', 1), () => sfx.creep(4)],
+    ...SNAPS.map((a) => [at('change', a), () => { sfx.knock1(0.35); sfx.squeak(); }]),
+    [at('change', 5), () => sfx.splash()],
     [at('turn', 3.5), () => sfx.drip(1)],
     [at('inside', 2.0), () => sfx.door()],
     [at('words', 0.5), () => setDrone(0.25, 4)],
@@ -47,7 +50,7 @@ export function finaleSounds(t0, t1) {
 // [scene, seconds]
 export const SCENES = [
   ['clear', 5], ['hush', 4], ['blank', 3], ['develop', 7], ['write', 10], ['drip', 5],
-  ['cut', 3.5], ['outside', 6], ['knock', 6], ['open', 5], ['turn', 6], ['inside', 4], ['words', 16],
+  ['cut', 3.5], ['outside', 6], ['knock', 6], ['open', 3], ['change', 9], ['turn', 6], ['inside', 4], ['words', 16],
 ];
 export const FINALE_LEN = SCENES.reduce((t, [, d]) => t + d, 0);
 
@@ -112,7 +115,7 @@ export function drawFinale(ctx, G, t, street) {
   const camX = dx - VW / 2;
   const saved = G.camX, savedRun = G.camRun;
   G.camX = camX; G.camRun = camX;
-  const doorOpen = S.name === 'open' || S.name === 'turn' || (S.name === 'inside' && S.s < 2.2);
+  const doorOpen = S.name === 'open' || S.name === 'change' || S.name === 'turn' || (S.name === 'inside' && S.s < 2.2);
   const lit = doorOpen ? ease(Math.min(1, S.name === 'open' ? S.s / 1.6 : 1)) : 0;
   const windows = Array.from({ length: 9 }, () => ({ L: false, R: false }));
   const atWindow = false; // nobody lived here yet: the house was empty, dark
@@ -151,20 +154,44 @@ export function drawFinale(ctx, G, t, street) {
   let stepIn = 0;
   if (S.name === 'inside') stepIn = Math.min(1, S.s / 1.6);
   if (S.name === 'inside' && S.s >= 2.2) { /* gone in, door shut */ }
-  else if (lit < 0.5) {
+  else if (S.name === 'outside' || S.name === 'knock' || S.name === 'open') {
     // in the dark it is only a shape: the same shape you saw from your window every night
-    f.globalCompositeOperation = 'source-over';
-    drawThing(f, sx(fx), foot, 18, 0, 0, false);
-    f.globalCompositeOperation = 'source-in';
-    R(f, 0, 0, VW, VH, '#06080b');
-    f.globalCompositeOperation = 'source-over';
+    morphThing(f, sx(fx), foot, 0, t);
+  } else if (S.name === 'change') {
+    // the light is on it now, and it cannot keep its shape
+    const m = ease(Math.max(0, Math.min(1, (S.s - 1) / 4))); // the thing pulls itself into a person's outline
+    const rv = Math.max(0, Math.min(1, (S.s - 5) / 3)); // then the black runs off it like water
+    let jerk = 0;
+    for (const a of SNAPS) if (S.s > a && S.s < a + 0.1) jerk = (Math.floor(S.s * 40) % 2 ? 1 : -1);
+    morphThing(f, sx(fx) + jerk, foot, m, t);
+    if (rv > 0) {
+      const you = youSprite();
+      const ox = sx(fx) - 7, oy = foot - 20;
+      // colour comes through from the head down, ragged at the edge, as the dark drains off
+      const line = rv * 26 - 3;
+      for (let y = 0; y < 21; y++) for (let x = 0; x < 15; x++) {
+        const edge = line - y + (hash2(x, y) - 0.5) * 5;
+        if (edge <= 0) continue;
+        const k = (y * 15 + x) * 4;
+        if (you.d[k + 3] > 0) { f.fillStyle = `rgb(${you.d[k]},${you.d[k + 1]},${you.d[k + 2]})`; f.fillRect(ox + x, oy + y, 1, 1); }
+        else if (edge > 3) f.clearRect(ox + x, oy + y, 1, 1); // what isn't you melts away
+      }
+      // the black running down off it, into the puddle
+      for (let i = 0; i < 5; i++) {
+        const dx = [-3, -1, 0, 2, 3][i];
+        const yy = oy + Math.min(20, Math.max(0, line)) + ((t * 9 + i * 3) % 5);
+        if (yy < foot && rv < 0.95) R(f, sx(fx) + dx, yy, 1, 2, '#06080b');
+      }
+      f.globalCompositeOperation = 'source-atop';
+      R(f, 0, 0, VW, VH, 'rgba(50,100,124,0.18)');
+      f.globalCompositeOperation = 'source-over';
+    }
   } else {
     const turn = S.name === 'turn' ? S.s : 0;
     const facing = turn > 2.2 ? 'down' : turn > 1.2 ? 'right' : 'up';
     drawCharacter(f, { ...PLAYER_LOOK, x: sx(fx) - Math.round(stepIn * 0), y: foot - Math.round(stepIn * 2), facing }, 0);
     f.globalCompositeOperation = 'source-atop';
-    R(f, 0, 0, VW, VH, 'rgba(50,100,124,0.35)'); // soaked through
-    R(f, 0, 0, VW, VH, `rgba(240,200,120,${(0.18 * lit).toFixed(2)})`); // lit by the hall
+    R(f, 0, 0, VW, VH, 'rgba(50,100,124,0.18)'); // soaked through
     f.globalCompositeOperation = 'source-over';
     // no added eyes: it is your sprite, exactly as you look in the street
     if (stepIn > 0) { f.globalCompositeOperation = 'destination-out'; R(f, 0, 0, VW, VH, `rgba(0,0,0,${stepIn.toFixed(2)})`); f.globalCompositeOperation = 'source-over'; }
@@ -180,14 +207,74 @@ export function drawFinale(ctx, G, t, street) {
   let shake = 0;
   if (S.name === 'knock') for (const at of [1.6, 2.2, 2.8, 4.6]) if (S.s > at && S.s < at + 0.12) shake = 1;
   if (S.name === 'outside') for (const at of [3.5, 4.1]) if (S.s > at && S.s < at + 0.12) shake = 1;
+  if (S.name === 'change') for (const a of SNAPS) if (S.s > a && S.s < a + 0.1) shake = 1;
   // the camera creeps in
-  const z = S.name === 'outside' ? 1 + ease(S.k) * 0.3 : S.name === 'knock' ? 1.3 + ease(S.k) * 0.7 : S.name === 'open' ? 2 : S.name === 'turn' ? 2 + ease(Math.min(1, S.s / 3)) : 2.5;
-  const cx = VW / 2 + 1, cy = S.name === 'turn' ? foot - 10 : foot - 14;
+  const z = S.name === 'outside' ? 1 + ease(S.k) * 0.3 : S.name === 'knock' ? 1.3 + ease(S.k) * 0.7 : S.name === 'open' ? 2 : S.name === 'change' ? 2 + ease(S.k) * 0.5 : S.name === 'turn' ? 2.5 + ease(Math.min(1, S.s / 3)) * 0.5 : 3;
+  const cx = VW / 2 + 1, cy = S.name === 'turn' || S.name === 'inside' ? foot - 10 : S.name === 'change' ? foot - 14 + ease(S.k) * 4 : foot - 14;
   const vw = VW / z, vh = VH / z;
   const x0 = Math.max(0, Math.min(VW - vw, cx - vw / 2)), y0 = Math.max(0, Math.min(VH - vh, cy - vh / 2));
   ctx.drawImage(SHOT, x0, y0, vw, vh, shake, 0, VW, VH);
   if (S.name === 'inside' && S.s >= 2.2) R(ctx, 0, 0, VW, VH, `rgba(0,0,0,${Math.min(1, (S.s - 2.2) / 1.2).toFixed(2)})`);
   return S;
+}
+
+// The moments it jerks as it changes: something inside it setting, like a bone.
+const SNAPS = [1.8, 2.7, 3.3, 4.1, 4.7];
+const hash2 = (x, y) => { const v = Math.sin(x * 12.99 + y * 78.23) * 43758.5; return v - Math.floor(v); };
+
+let YOU = null;
+function youSprite() {
+  if (YOU) return YOU;
+  const c = canvas(15, 21), g = c.getContext('2d');
+  drawCharacter(g, { ...PLAYER_LOOK, x: 7, y: 20, facing: 'up' }, 0);
+  const d = g.getImageData(0, 0, 15, 21).data;
+  let top = 20;
+  for (let y = 20; y >= 0; y--) for (let x = 0; x < 15; x++) if (d[(y * 15 + x) * 4 + 3] > 0) top = y;
+  YOU = { c, d, h: 21 - top };
+  return YOU;
+}
+
+// The thing from the lake, as a black shape, somewhere between itself (m = 0) and the
+// outline of a person (m = 1): it shrinks, the tentacles on its back draw in, the long
+// arms shorten, and the six legs twist together into two.
+function morphThing(f, x0, foot, m, t) {
+  const you = youSprite();
+  const h = Math.round(18 + (you.h - 18) * m);
+  const x = Math.round(x0) - 2;
+  const top = foot - h, hip = foot - 6;
+  const fit = Math.sin(Math.PI * m); // it thrashes most half-way
+  const dot = (px, py) => f.fillRect(Math.round(px), Math.round(py), 1, 1);
+  f.fillStyle = '#06080b';
+  f.fillRect(x + 1, top, 3, 4);
+  f.fillRect(x, top + 4, 5, hip - top - 4);
+  for (let i = 0; i < 6; i++) {
+    const bx = x + i * 0.8 + 0.2;
+    const sway = Math.sin(t * 1.5 + i) * 0.5 + Math.sin(t * 13 + i * 1.9) * 1.8 * fit;
+    const wide = x + 2 + (i - 2.5) * 1.7 + sway, leg = x + (i < 3 ? 0.6 : 3.4) + sway * 0.3;
+    const tipX = wide + (leg - wide) * m;
+    for (let s2 = 0; s2 <= 6; s2++) {
+      const k = s2 / 6;
+      const curl = Math.sin(k * Math.PI) * (i < 3 ? -1 : 1) * 1.2 * (1 - m);
+      dot(bx + (tipX - bx) * k + curl, hip + (foot - hip) * k);
+    }
+    if (m < 0.7) dot(tipX + (i < 3 ? -1 : 1), foot - 1);
+  }
+  for (let j = 0; j < 3; j++) {
+    const n = Math.round((8 - j) * (1 - m));
+    for (let s2 = 0; s2 < n; s2++) {
+      const k = s2 / 7;
+      dot(x + 2 + (s2 * 0.7 + j * 0.8) + Math.sin(t * (4 + fit * 10) + s2 * 0.8 + j * 2) * k * (1.5 + fit * 2), top + 6 + j * 2 - s2 * (1.1 - j * 0.25));
+    }
+  }
+  for (const side of [-1, 1]) {
+    const ax = side < 0 ? x - 1 : x + 5;
+    const n = Math.round(11 - 6 * m);
+    for (let s2 = 0; s2 < n; s2++) {
+      const k = s2 / 10;
+      const wave = Math.sin(t * (3 + fit * 9) + s2 * 0.6 + side) * k * (1.6 + fit * 2.5) * (1 - m * 0.9);
+      dot(ax + side * k * 2.5 * (1 - m) + wave, top + 5 + s2);
+    }
+  }
 }
 
 // Writing speeds up and slows down like a hand does, with pauses between the lines.
