@@ -39,11 +39,19 @@ window.stillwater = G; // handy for poking at in the console
 window.stillwaterDebug = debug(G);
 
 function fit() {
-  const s = Math.max(1, Math.floor(Math.min(innerWidth / 160, innerHeight / 100)));
+  const box = canvas.parentElement;
+  const w = box === document.body ? innerWidth : box.clientWidth;
+  const h = box === document.body ? innerHeight : box.clientHeight || innerHeight;
+  const s = Math.max(1, Math.floor(Math.min(w / 160, h / 100)));
   canvas.style.width = `${160 * s}px`;
   canvas.style.height = `${100 * s}px`;
 }
 addEventListener('resize', fit);
+if (window.ResizeObserver) new ResizeObserver(fit).observe(canvas.parentElement);
+// some browsers only allow sound after a click or tap
+addEventListener('pointerdown', () => {
+  if (!audioStarted) { audioStarted = true; initAudio(); setDrone(0.4); } else initAudio();
+});
 fit();
 
 let last = performance.now();
