@@ -86,7 +86,7 @@ function drawPage(ctx, G, page) {
     const fx = 130, foot = 66;
     sketch(ctx, e.look, e.h, fx, foot);
     drawText(ctx, `${e.h}`, fx + 4, foot - e.h - 7, INK);
-    if (G.fakeNote === n.id) wetNote(ctx, "THEY'RE FINE NOW.", 34, 64, G.time);
+    if (G.fakeNote === n.id) wetNote(ctx, `THAT'S NOT ${e.name}.`, 34, 64, G.time);
   }
   if (n.state === 'gone') stamp(ctx, 'TAKEN AWAY', RED);
   if (n.state === 'found') stamp(ctx, 'LAKE WATER', WEIRD);
