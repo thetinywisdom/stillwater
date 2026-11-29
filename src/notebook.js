@@ -86,11 +86,43 @@ function drawPage(ctx, G, page) {
     const fx = 130, foot = 66;
     sketch(ctx, e.look, e.h, fx, foot);
     drawText(ctx, `${e.h}`, fx + 4, foot - e.h - 7, INK);
-    if (G.fakeNote === n.id) drawText(ctx, "THEY'RE FINE NOW.", 34, 64, WEIRD);
+    if (G.fakeNote === n.id) wetNote(ctx, "THEY'RE FINE NOW.", 34, 64, G.time);
   }
   if (n.state === 'gone') stamp(ctx, 'TAKEN AWAY', RED);
   if (n.state === 'found') stamp(ctx, 'LAKE WATER', WEIRD);
   drawText(ctx, '[LEFT/RIGHT] PAGE  [N] CLOSE', 18, 95 - 7, FAINT);
+}
+
+// Writing that isn't yours: lake water soaked into the paper, still dripping.
+function wetNote(ctx, s, x, y, t) {
+  const w = s.length * 4;
+  const cx = x + w / 2 - 1, cy = y + 2;
+  // water stain: an uneven blot with a darker tide line at its edge
+  for (let i = -w / 2 - 5; i <= w / 2 + 3; i++) {
+    const k = i / (w / 2 + 6);
+    const r = Math.sqrt(Math.max(0, 1 - k * k));
+    const wob = Math.sin(i * 0.9) * 0.8 + Math.sin(i * 0.37 + 1) * 1.2;
+    const up = Math.round(r * 6 + wob), down = Math.round(r * 7 - wob * 0.7);
+    if (up + down <= 0) continue;
+    const px = Math.round(cx + i);
+    ctx.fillStyle = 'rgba(96,104,74,0.13)';
+    ctx.fillRect(px, cy - up, 1, up + down);
+    ctx.fillStyle = 'rgba(80,86,60,0.28)';
+    ctx.fillRect(px, cy - up, 1, 1);
+    ctx.fillRect(px, cy + down - 1, 1, 1);
+  }
+  // the words, in lake colour, with the ink bled a pixel down
+  drawText(ctx, s, x, y + 1, 'rgba(42,74,90,0.3)');
+  drawText(ctx, s, x, y, WEIRD);
+  // drips run from under the words; the last one keeps creeping
+  const drips = [[1, 3], [22, 4], [41, 2], [57, 3]];
+  drips.forEach(([dx, len], j) => {
+    const l = j === 3 ? 1 + Math.floor((t * 0.8) % 4) : len;
+    ctx.fillStyle = 'rgba(42,74,90,0.55)';
+    ctx.fillRect(x + dx, y + 6, 1, l);
+    ctx.fillStyle = 'rgba(42,74,90,0.8)';
+    ctx.fillRect(x + dx, y + 6 + l, 1, 1);
+  });
 }
 
 function stamp(ctx, s, col) {
