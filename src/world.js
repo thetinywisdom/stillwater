@@ -12,7 +12,7 @@ export const LAKE_Y = 109;
 const GAP = 6;
 
 const HOUSE_TYPES = ['house', 'tudorCottage', 'scandinavianHouse', 'frenchCountryHouse', 'dutchCanalHouse', 'house', 'scandinavianHouse'];
-const PANES = new Set(['#5f7487', '#e4d6bc', '#f0dca0', '#9fb6cc', '#7f9ab4', '#c8dceb', '#f2dcae']);
+const PANES = new Set(['#7791a9', '#7f9488', '#5f7487', '#e4d6bc', '#f0dca0', '#9fb6cc', '#7f9ab4', '#c8dceb', '#f2dcae']);
 const DARK_PANE = '#3e4a58';
 export const LIT_PANE = '#f0d890';
 
@@ -61,11 +61,33 @@ function makeSprite(type, seed) {
         stack.push(nk);
       }
     }
-    if (px.length < 4) continue;
+    if (px.length < 2) continue;
     const xs = px.map((p) => p[0]), ys = px.map((p) => p[1]);
     comps.push({ px, cx: (Math.min(...xs) + Math.max(...xs)) / 2, top: Math.min(...ys), bottom: Math.max(...ys) });
   }
-  // a window is a pane cluster that isn't at the very bottom (door glass)
+  // panes split by thin glazing bars belong to one window: merge clusters whose boxes
+  // are within 2 px of each other, so the whole window lights, not one corner
+  for (const cp of comps) {
+    const xs = cp.px.map((p) => p[0]);
+    cp.l = Math.min(...xs); cp.r = Math.max(...xs);
+  }
+  const near = (a, b) => a.l - 2 <= b.r && b.l - 2 <= a.r && a.top - 2 <= b.bottom && b.top - 2 <= a.bottom;
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < comps.length && !merged; i++) for (let j = i + 1; j < comps.length; j++) {
+      const A = comps[i], B = comps[j];
+      if (!near(A, B)) continue;
+      A.px = A.px.concat(B.px);
+      A.l = Math.min(A.l, B.l); A.r = Math.max(A.r, B.r);
+      A.top = Math.min(A.top, B.top); A.bottom = Math.max(A.bottom, B.bottom);
+      A.cx = (A.l + A.r) / 2;
+      comps.splice(j, 1);
+      merged = true;
+      break;
+    }
+  }
+  // a window is a pane group that isn't at the very bottom (door glass)
   const wins = comps.filter((cp) => cp.bottom < h - 3);
   for (const cp of wins) for (const [x, y] of cp.px) {
     const k = (y * c.width + x) * 4;
