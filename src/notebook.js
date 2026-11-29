@@ -546,3 +546,105 @@ function playerOnMap(G) {
   const an = -Math.PI / 2 + (k / 9) * Math.PI * 2;
   return [Math.round(MCX + Math.cos(an) * 86), Math.round(MCY + Math.sin(an) * 40)];
 }
+
+// ---------------------------------------------------------------- the last page
+// The finale's page: nobody turns to it, it is just there. A blank polaroid develops into
+// a photo of you standing in the lake, and the words write themselves in your own hand.
+// p: { develop 0..1, chars (letters written so far), drips (how many have landed), shut 0..1 }
+export const FINALE_LINES = [
+  ['CAME UP FROM THE LAKE', 64], ['THE FIRST NIGHT.', 76], ['NOBODY COUNTED YOU.', 88],
+  ['IT WAS YOU AT THE DOOR.', 112], ['EVERY NIGHT.', 124],
+  ["I DON'T REMEMBER", 148], ['WRITING THIS.', 160],
+];
+export const FINALE_CHARS = FINALE_LINES.reduce((t, [s]) => t + s.length, 0);
+const DRIPS = [[262, 118], [238, 92], [120, 120], [300, 150], [150, 170]];
+
+function lakePhoto(w, h) {
+  // drawn small, at the game's own pixel size, then blown up 2x like every other photo
+  const c = canvas(w, h), g = c.getContext('2d');
+  for (let y = 0; y < 11; y++) R(g, 0, y, w, 1, `rgb(${10 + y},${12 + y},${20 + y * 2})`); // night sky, a little flash-lit
+  for (let x = 0; x < w; x++) R(g, x, 8 + ((x * 7) % 3), 1, 4, '#0b0e12'); // pines on the far shore
+  R(g, 0, 12, w, h - 12, '#1e2e3a'); // the lake
+  for (let y = 14; y < h; y += 2) for (let x = (y * 5) % 6; x < w; x += 7) R(g, x, y, 2, 1, '#2c4050');
+  const s = canvas(15, 21);
+  drawCharacter(s.getContext('2d'), { ...PLAYER_LOOK, x: 7, y: 20, facing: 'down' }, 0);
+  const cx = Math.round(w / 2) - 7, top = 7;
+  g.drawImage(s, cx, top); // exactly you, as you look in the street
+  for (let x = cx + 2; x < cx + 13; x += 2) R(g, x, top + 21, 1, 1, '#4a6474'); // standing in the shallows
+  return c;
+}
+
+export function drawFinalePage(ctx, G, p) {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  R(ctx, 0, 0, NW, NH, '#000');
+  const g = ctx;
+  const wet = Math.max(0, Math.min(1, p.wet ?? 0.6)); // it was always wet: it came out of the lake
+  let sd = 11; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  spread(g);
+  // soaked paper: cockled in waves, tide marks, the gutter dark with water
+  for (let y = 26; y < 214; y++) {
+    const w = Math.sin(y * 0.11) + Math.sin(y * 0.047 + 2);
+    R(g, 46, y, 145, 1, `rgba(${w > 0 ? '255,250,230' : '60,50,30'},${(Math.abs(w) * 0.06 * wet).toFixed(3)})`);
+    R(g, 193, y, 145, 1, `rgba(${w < 0 ? '255,250,230' : '60,50,30'},${(Math.abs(w) * 0.06 * wet).toFixed(3)})`);
+  }
+  g.globalAlpha = wet; soakBlots(g); g.globalAlpha = 1;
+  for (let y = 26; y < 214; y++) { const w = 6 + Math.round(Math.sin(y * 0.07) * 3 + Math.sin(y * 0.19) * 2); R(g, 192 - w, y, w * 2, 1, `rgba(60,70,60,${(0.22 * wet).toFixed(3)})`); }
+  for (let y = 58; y < 206; y += 12) for (let x = 52; x < 332; x += 3) if (rnd() < 0.5 * wet) R(g, x, y + 1, 3, 1, 'rgba(150,140,110,0.4)');
+  T(g, 'NO.0', 72, 34, 'rgba(154,138,112,0.6)');
+  // the polaroid, warped by the water
+  const px = 76, py = 60, pw = 64, ph = 60;
+  const pc = canvas(pw + 8, ph + 22), pg = pc.getContext('2d');
+  R(pg, 0, 0, pw + 8, ph + 22, '#ece4d0');
+  const d = Math.max(0, Math.min(1, p.develop));
+  R(pg, 4, 4, pw, ph, '#6e6c66'); // undeveloped: flat grey
+  if (d > 0) {
+    pg.globalAlpha = Math.min(1, d * d * 1.3);
+    pg.drawImage(lakePhoto(pw / 2, ph / 2), 4, 4, pw, ph);
+    pg.globalAlpha = 1;
+    R(pg, 4, 4, pw, ph, `rgba(150,120,80,${(0.45 * (1 - d)).toFixed(3)})`); // the chemical brown, fading
+  }
+  pg.globalCompositeOperation = 'source-atop';
+  for (let y = 0; y < ph + 22; y += 2) R(pg, 0, y, 2 + Math.round(rnd() * 3), 2, `rgba(80,60,30,${(0.5 * wet).toFixed(2)})`);
+  R(pg, 0, ph + 8, pw + 8, 14, `rgba(90,100,80,${(0.25 * wet).toFixed(2)})`);
+  pg.globalCompositeOperation = 'source-over';
+  R(g, px + 2, py + 2, pw + 8, ph + 22, 'rgba(0,0,0,0.3)');
+  for (let x = 0; x < pw + 8; x++) g.drawImage(pc, x, 0, 1, ph + 22, px + x, py + Math.round((Math.sin(x * 0.18) * 2 + (x > 50 ? (x - 50) * 0.2 : 0)) * wet), 1, ph + 22);
+  // the words, a letter at a time, the ink bleeding into the wet paper as it goes
+  const runny = (s, x, y, k) => {
+    const w = W(s);
+    for (let j = Math.round(8 * k); j >= 1; j--) T(g, s, x + Math.round(Math.sin(j + y) * k), y + j, `rgba(42,74,90,${(0.05 * (9 - j) / 3).toFixed(3)})`);
+    T(g, s, x, y, `rgba(58,44,34,${(0.95 - 0.5 * k).toFixed(2)})`);
+    let r2 = y * 7 + 3; const rr = () => { r2 = (r2 * 16807) % 2147483647; return r2 / 2147483647; };
+    for (let i = 0; i < w; i += 2) if (rr() < 0.3 * k) R(g, x + i, y + 6, 1, Math.round((4 + rr() * 22) * k), 'rgba(42,74,90,0.25)');
+  };
+  let left = p.chars;
+  for (const [s2, y] of FINALE_LINES) {
+    if (left <= 0) break;
+    const n = Math.min(s2.length, left);
+    runny(s2.slice(0, n), 218, y, wet * 0.8);
+    left -= n;
+  }
+  if (p.chars >= FINALE_CHARS) { for (let k = 5; k >= 1; k--) T(g, 'YOU', 72, 42 + k, 'rgba(42,60,70,0.1)', 2); T(g, 'YOU', 72, 42, 'rgba(58,44,34,0.8)', 2); }
+  // fresh drops land on the page and the ink runs from them
+  for (let i = 0; i < Math.min(DRIPS.length, p.drips); i++) {
+    const [x, y] = DRIPS[i];
+    const age = Math.min(1, p.drips - i);
+    const r = 3 + Math.round(age * 7);
+    for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) if (xx * xx + yy * yy <= r * r) R(g, x + xx, y + yy, 1, 1, 'rgba(60,84,96,0.2)');
+    R(g, x - r, y - 1, 1, 3, 'rgba(60,84,96,0.35)'); R(g, x + r, y - 1, 1, 3, 'rgba(60,84,96,0.35)');
+    const run = Math.round(age * 60);
+    for (const dx of [-3, -1, 1, 3]) R(g, x + dx, y + r - 2, 1, Math.round(run * (0.4 + ((dx + 3) % 4) * 0.2)), 'rgba(42,74,90,0.5)');
+  }
+  // drips down off the bottom edge
+  for (const x of [96, 151, 229, 262, 301]) { R(g, x, 196, 1, Math.round(18 * wet), 'rgba(42,74,90,0.35)'); R(g, x, 196 + Math.round(18 * wet), 2, 2, `rgba(42,74,90,${(0.6 * wet).toFixed(2)})`); }
+  // and closes
+  if (p.shut > 0) {
+    const k = Math.min(1, p.shut);
+    const cover = Math.round(152 * k);
+    R(g, 40, 22, cover, 196, '#4a3222'); R(g, 344 - cover, 22, cover, 196, '#4a3222');
+    if (k > 0.85) R(g, 0, 0, NW, NH, `rgba(0,0,0,${((k - 0.85) / 0.15).toFixed(3)})`);
+  }
+  ctx.restore();
+}

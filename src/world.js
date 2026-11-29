@@ -151,9 +151,32 @@ function makeSprite(type, seed) {
     const k = (y * c.width + x) * 4;
     d[k] = 0x3e; d[k + 1] = 0x4a; d[k + 2] = 0x58;
   }
+  // the front door: the widest run of columns that are one dark colour from the step up
+  let door = null;
+  {
+    const lum = (i) => d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    const yb = c.height - 5;
+    let run = null;
+    for (let x = 0; x <= c.width; x++) {
+      let ok = false;
+      if (x < c.width) {
+        const i0 = (yb * c.width + x) * 4;
+        ok = d[i0 + 3] > 200 && lum(i0) < 110;
+        for (let y = yb - 8; ok && y < yb; y++) { const i = (y * c.width + x) * 4; if (Math.abs(lum(i) - lum(i0)) > 18 || d[i + 3] < 200) ok = false; }
+      }
+      if (ok) run = run ? { l: run.l, r: x } : { l: x, r: x };
+      else if (run) { if (run.r - run.l >= 3 && (!door || run.r - run.l > door.r - door.l)) door = run; run = null; }
+    }
+    if (door) {
+      let top = yb;
+      const i0 = (yb * c.width + ((door.l + door.r) >> 1)) * 4;
+      while (top > 0) { const i = ((top - 1) * c.width + ((door.l + door.r) >> 1)) * 4; if (Math.abs(d[i] - d[i0]) + Math.abs(d[i + 1] - d[i0 + 1]) + Math.abs(d[i + 2] - d[i0 + 2]) > 40) break; top--; }
+      door.top = top; door.bottom = c.height - 3;
+    }
+  }
   g.putImageData(img, 0, 0);
   wins.sort((a, b) => a.cx - b.cx);
-  return { canvas: c, w, h, wins };
+  return { canvas: c, w, h, wins, door };
 }
 
 export function buildStreet(rng) {
@@ -174,7 +197,7 @@ export function buildStreet(rng) {
     if (!sp) sp = makeSprite('house', 2);
     const L = sp.wins[0];
     const R = sp.wins[sp.wins.length - 1];
-    STREET.push({ type, seed, x, w: sp.w + 4, h: sp.h, sprite: sp.canvas, wins: sp.wins, L, R });
+    STREET.push({ type, seed, x, w: sp.w + 4, h: sp.h, sprite: sp.canvas, wins: sp.wins, door: sp.door, L, R });
     x += sp.w + 4 + GAP;
   }
   WORLD_W = x + 4;
@@ -376,4 +399,9 @@ export function drawFog(ctx, banks, camX, t, density, color = '150,160,172') {
 }
 
 // For testing: each house's window boxes.
+// A house's windows in world pixels: { l, r, top, bottom }, left to right.
+export const houseWins = (i) => { const H = STREET[i]; const top = GROUND - H.sprite.height + 1; return H.wins.map((w) => ({ l: H.x + w.l, r: H.x + w.r, top: top + w.top, bottom: top + w.bottom })); };
+// Its front door in world pixels { l, r, top, bottom }, or null if none was found.
+export const houseDoor = (i) => { const H = STREET[i]; const t = GROUND - H.sprite.height + 1; return H.door ? { l: H.x + H.door.l, r: H.x + H.door.r, top: t + H.door.top, bottom: t + H.door.bottom } : null; };
+export const houseTop = (i) => GROUND - STREET[i].sprite.height + 1;
 export const streetWindows = () => STREET.map((H) => ({ type: H.type, seed: H.seed, wins: H.wins.map((w) => [w.r - w.l + 1, w.bottom - w.top + 1, w.px.length, w.top]) }));

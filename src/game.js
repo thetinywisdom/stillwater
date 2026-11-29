@@ -11,6 +11,7 @@ import {
 import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
 import { record, drawNotebook, openNotebook, updateNotebook } from './notebook.js';
+import { drawFinale, finaleSounds, FINALE_LEN } from './finale.js';
 import { sfx, setDrone, blip } from './audio.js';
 import { touchButtons, hitButton, pressButton, drawTouchButtons } from './touchui.js';
 
@@ -233,7 +234,12 @@ function endMorning(G) {
   const c = copies(G).length;
   const r = reals(G).length;
   if (c > 0 && c >= r) return startEnding(G, 'hollow');
-  if (G.night >= NIGHTS) return startEnding(G, c === 0 ? 'clear' : 'hollow');
+  if (G.night >= NIGHTS) {
+    if (c > 0) return startEnding(G, 'hollow');
+    startEnding(G, 'clear');
+    G.ending = 'finale'; // a clear morning, and then what you never knew: it plays by itself
+    return;
+  }
   if (!G.plan || G.plan.night !== G.night + 1) planNight(G, G.night + 1);
   G.night++;
   startDusk(G);
@@ -928,6 +934,7 @@ function figure(S) {
 }
 
 function updateEnding(G, dt, I) {
+  if (G.ending === 'finale') finaleSounds(G.t, G.t + dt);
   G.t += dt;
   if (G.nb.open) {
     if (I.pressed.has('enter') || I.pressed.has('n') || I.pressed.has('esc')) {
@@ -937,7 +944,7 @@ function updateEnding(G, dt, I) {
     }
     return;
   }
-  const stare = G.ending === 'hollow' || (G.ending === 'secret' && G.t > 2);
+  const stare = G.ending === 'hollow' || (G.ending === 'secret' && G.t > 2) || (G.ending === 'finale' && G.t > 5);
   stepLake(G, dt);
   for (const n of living(G)) {
     if (n.rise) continue;
@@ -945,6 +952,7 @@ function updateEnding(G, dt, I) {
   }
   follow(G);
   if (G.t < 1.5) return;
+  if (G.ending === 'finale' && G.t < FINALE_LEN + 2) return; // it plays by itself
   if (G.ending === 'clear' && I.pressed.has('n')) { G.nb.open = true; G.nb.view = 'own'; sfx.page(); return; }
   if (I.pressed.has('enter')) { G.mode = 'title'; G.t = 0; setDrone(0.4); }
 }
@@ -1005,7 +1013,7 @@ function drawScenePiece(ctx, G, o) {
   ctx.clearRect(0, 0, VW, VH);
   // people, sorted so nearer ones overlap correctly
   let youDrawn = o.drawPlayer === false;
-  for (const n of living(G).concat(G.neighbours.filter((m) => m.sink))) {
+  for (const n of o.people === false ? [] : living(G).concat(G.neighbours.filter((m) => m.sink))) {
     if (n.dissolve) {
       const k = n.dissolve.t / 1.6;
       const o2 = observed(n);
@@ -1048,6 +1056,16 @@ export function draw(ctx, G) {
   ctx.imageSmoothingEnabled = false;
   if (G.mode === 'title') drawTitle(ctx, G);
   else if (G.mode === 'night') drawNight(ctx, G);
+  else if (G.mode === 'ending' && G.ending === 'finale') {
+    const S = drawFinale(ctx, G, G.t, (g, o) => drawStreetScene(g, G, o));
+    if (S.name === 'clear' || S.name === 'hush') {
+      G.ending = 'clear'; G.inFinale = true; drawEnding(ctx, G); G.ending = 'finale'; G.inFinale = false;
+      if (S.name === 'hush') { // the waving stops; the street goes quiet and looks at you
+        ctx.fillStyle = `rgba(0,0,0,${(S.k * 0.9).toFixed(2)})`;
+        ctx.fillRect(0, 0, VW, VH);
+      }
+    }
+  }
   else if (G.mode === 'ending') drawEnding(ctx, G);
   else {
     const p = Math.min(1, G.t / G.duskLen);
@@ -1615,7 +1633,7 @@ function drawEnding(ctx, G) {
     drawTextCentered(ctx, `${left - back} NEIGHBOUR${left - back === 1 ? '' : 'S'} WAVE${left - back === 1 ? 'S' : ''} AT YOU.`, VW / 2, 33, '#d0c8b8');
     const lost = G.neighbours.filter((n) => n.state === 'gone').length;
     drawTextCentered(ctx, back ? `${back} MORE WALK${back === 1 ? 'S' : ''} UP OUT OF THE WATER.` : lost ? `${lost} STAY${lost === 1 ? 'S' : ''} UNDER THE LAKE FOR GOOD.` : 'NOBODY WAS LEFT UNDER THE LAKE.', VW / 2, 40, '#a8b0a8');
-    if (G.t > 3) drawTextCentered(ctx, say2(G, '[N] ONE PAGE UNREAD  [ENTER] AGAIN', 'TAP TO PLAY AGAIN'), VW / 2, 92, '#b0a890');
+    if (G.t > 3 && !G.inFinale) drawTextCentered(ctx, say2(G, '[N] ONE PAGE UNREAD  [ENTER] AGAIN', 'TAP TO PLAY AGAIN'), VW / 2, 92, '#b0a890');
   } else if (G.ending === 'hollow') {
     drawTextCentered(ctx, 'HOLLOW TOWN', VW / 2, 13, '#c8d4d0', 2);
     drawTextCentered(ctx, 'THE WHOLE STREET TURNS TO LOOK AT YOU.', VW / 2, 26, '#a8b4b0');
@@ -1655,5 +1673,6 @@ export function debug(G) {
     ending: (k) => startEnding(G, k),
     setNight: (n) => { G.night = n; },
     home: () => { G.player.x = doorX(0); },
+    finale: (t = 0) => { if (G.mode !== 'ending') startEnding(G, 'clear'); G.ending = 'finale'; G.t = t; G.card = null; },
   };
 }
