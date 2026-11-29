@@ -1229,8 +1229,8 @@ function drawArgueMarks(ctx, G) {
 }
 
 // Speech sits over the speaker's head and moves with them. Someone off screen keeps their
-// words to themselves. Bubbles that would overlap move apart sideways; if there is no room,
-// the later one goes higher. Tails are drawn first, so one never crosses another bubble.
+// words to themselves. Bubbles that would overlap stack, the later one higher. Tails are
+// drawn first, so a tail runs behind the bubbles below it and never covers their words.
 function drawBubbles(ctx, G) {
   const items = [];
   for (const b of G.bubbles) {
@@ -1254,23 +1254,8 @@ function drawBubbles(ctx, G) {
   }
   items.sort((p, q) => p.sx - q.sx);
   const clash = (p, q) => p.x < q.x + q.w + 2 && p.x + p.w + 2 > q.x && p.y < q.y + q.h + 1 && p.y + p.h + 1 > q.y;
-  // side by side: push right, then back left from the screen edge
-  for (let i = 1; i < items.length; i++) {
-    const p = items[i - 1], q = items[i];
-    if (clash(p, q)) q.x = p.x + p.w + 2;
-  }
-  let edge = VW - 1;
-  for (let i = items.length - 1; i >= 0; i--) {
-    const q = items[i];
-    if (q.x + q.w > edge) q.x = edge - q.w;
-    edge = q.x - 2;
-  }
-  // pushed so far it no longer sits over its speaker? put it back and stack it instead
-  for (const q of items) {
-    if (q.sx < q.x - 8 || q.sx > q.x + q.w + 7) q.x = Math.round(q.sx - q.w / 2);
-    q.x = Math.max(1, Math.min(VW - q.w - 1, q.x));
-  }
-  // still overlapping (no room across): the later one goes up
+  for (const q of items) q.x = Math.max(1, Math.min(VW - q.w - 1, q.x));
+  // overlapping bubbles stack: the later one goes up
   const placed = (G.bubbleRects = []);
   for (const q of items) {
     for (let tries = 0; tries < 4; tries++) {
