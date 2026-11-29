@@ -1,6 +1,6 @@
 // Your notebook: one page per neighbour, written the first time you greet them.
 import { drawText, drawTextCentered, wrap } from './font.js';
-import { PLAYER_LOOK, heightOf } from './people.js';
+import { PLAYER_LOOK, heightOf, observed } from './people.js';
 import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { VW, VH } from './world.js';
 
@@ -61,7 +61,7 @@ function drawPage(ctx, G, page) {
   const ns = G.neighbours.slice().sort((a, b) => a.home - b.home);
   const n = ns[page];
   const e = G.notebook[n.id];
-  drawText(ctx, `< ${page + 1}/9 >`, 112, 11, FAINT);
+  drawText(ctx, `${page + 1}/9`, 134, 88, FAINT);
   drawText(ctx, `NO.${n.home}`, 34, 11, FAINT);
   if (G.notebookLost) {
     drawText(ctx, n.name, 34, 25, INK);
@@ -83,10 +83,15 @@ function drawPage(ctx, G, page) {
     drawText(ctx, e.paces ? 'PACES ABOUT' : 'STANDS STILL', 34, 56, INK);
     const lines = wrap(`"${e.line}"`, 26);
     lines.slice(0, 2).forEach((l, i) => drawText(ctx, l, 34, 72 + i * 8, FAINT));
-    // a true-size sketch with a height ruler
-    const fx = 130, foot = 66;
-    sketch(ctx, e.look, e.h, fx, foot);
-    drawText(ctx, `${e.h}`, fx + 4, foot - e.h - 7, INK);
+    // a polaroid you took when you met them; standing next to them, a fresh one beside it
+    if (G.nb.near === n.id && ['real', 'copy'].includes(n.state)) {
+      const now = observed(n);
+      polaroid(ctx, 109, 9, e.look, e.h, 'THEN', true, e.h);
+      polaroid(ctx, 128, 10, now.look, now.h, 'NOW', false, e.h);
+      drawText(ctx, String(e.h), 100, 9 + 21 - e.h - 2, INK);
+    } else {
+      polaroid(ctx, 127, 9, e.look, e.h, String(e.h), true, e.h);
+    }
     if (G.fakeNote === n.id) wetNote(ctx, `THAT'S NOT ${e.name}.`, 34, 64, G.time);
   }
   if (n.state === 'gone') stamp(ctx, 'IN THE LAKE', RED);
@@ -147,6 +152,57 @@ function drawTalkPage(ctx, G) {
   });
   drawText(ctx, 'COPIES LIE. SCARED PEOPLE GUESS.', 18, 95 - 15, FAINT);
   drawText(ctx, '[LEFT/RIGHT] PAGE  [N] CLOSE', 18, 95 - 7, FAINT);
+}
+
+// A polaroid: them against a line-up wall (a stripe every pixel, a brighter one every 5),
+// with a dashed line at the height you wrote down. old = faded, the one from your notes.
+function polaroid(ctx, x, y, look, h, caption, old, noted) {
+  const W = 17, H = 28, iw = 13, ih = 19;
+  ctx.fillStyle = 'rgba(60,40,20,0.25)';
+  ctx.fillRect(x + 1, y + 1, W, H); // shadow on the page
+  ctx.fillStyle = old ? '#ece4d0' : '#f6f4ee';
+  ctx.fillRect(x, y, W, H);
+  const ix = x + 2, iy = y + 2, floor = iy + ih - 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ix, iy, iw, ih);
+  ctx.clip();
+  ctx.fillStyle = '#4a5466';
+  ctx.fillRect(ix, iy, iw, ih);
+  for (let yy = floor; yy >= iy; yy--) {
+    const k = floor - yy;
+    if (k % 5 === 0) { ctx.fillStyle = '#7a8498'; ctx.fillRect(ix, yy, iw, 1); }
+    else if (k % 2 === 0) { ctx.fillStyle = '#525c70'; ctx.fillRect(ix, yy, iw, 1); }
+  }
+  ctx.fillStyle = '#2e3440';
+  ctx.fillRect(ix, floor, iw, 1);
+  drawCharacter(ctx, { ...look, x: ix + Math.floor(iw / 2) - 2, y: floor, facing: 'down' }, 0);
+  ctx.fillStyle = '#e8402f';
+  for (let xx = ix; xx < ix + iw; xx += 2) ctx.fillRect(xx, floor - noted, 1, 1);
+  if (old) { ctx.fillStyle = 'rgba(190,150,90,0.28)'; ctx.fillRect(ix, iy, iw, ih); }
+  else { ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(ix + iw - 4, iy, 4, 3); } // flash glare
+  ctx.restore();
+  drawTextCentered(ctx, caption, x + W / 2, y + ih + 3, INK);
+  if (old) { ctx.fillStyle = 'rgba(230,220,170,0.7)'; ctx.fillRect(x + 5, y - 1, 7, 3); } // tape
+}
+
+// Standing next to them: last night's sketch and how they look right now, on one ruler,
+// with a line at the height you wrote down so a single pixel shows.
+function thenAndNow(ctx, e, now, foot) {
+  const tx = 126, nx = 141, rx = 132;
+  ctx.fillStyle = FAINT;
+  for (let y = foot - 20; y <= foot; y++) ctx.fillRect(rx, y, (foot - y) % 5 === 0 ? 3 : 1, 1);
+  drawCharacter(ctx, { ...e.look, x: tx, y: foot, facing: 'down' }, 0);
+  drawCharacter(ctx, { ...now.look, x: nx, y: foot, facing: 'down' }, 0);
+  // the height you noted, carried across
+  ctx.fillStyle = INK;
+  for (let x = tx - 3; x <= nx + 4; x += 2) ctx.fillRect(x, foot - e.h, 1, 1);
+  const diff = now.h !== e.h;
+  if (diff) { ctx.fillStyle = RED; ctx.fillRect(nx - 3, foot - now.h, 8, 1); }
+  drawText(ctx, String(e.h), tx - 1, foot - Math.max(e.h, now.h) - 8, INK);
+  drawText(ctx, String(now.h), nx - 1, foot - Math.max(e.h, now.h) - 8, diff ? RED : INK);
+  drawText(ctx, 'THEN', tx - 6, foot + 2, FAINT);
+  drawText(ctx, 'NOW', nx - 4, foot + 2, FAINT);
 }
 
 function stamp(ctx, s, col) {

@@ -309,6 +309,7 @@ export function update(G, dt, I) {
     if (G.nb.open) {
       const near = nearest(G);
       if (near) G.nb.page = G.neighbours.slice().sort((a, b) => a.home - b.home).indexOf(near);
+      G.nb.near = near ? near.id : null; // who you're standing next to, to compare then and now
     }
   }
   if (G.mode === 'morning') updateGuide(G, dt);
