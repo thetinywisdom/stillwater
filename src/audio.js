@@ -132,6 +132,44 @@ export const sfx = {
     noise(t, 0.4, 'lowpass', 600, 0.1);
   },
   page() { if (ac) noise(ac.currentTime, 0.08, 'highpass', 2500, 0.05); },
+  // something wet dragging across the floor, getting louder
+  creep(dur = 3) {
+    if (!ac) return;
+    const t = ac.currentTime;
+    const src = ac.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = ac.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(300, t);
+    f.frequency.linearRampToValueAtTime(700, t + dur);
+    f.Q.value = 3;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.25, t + dur);
+    g.gain.setValueAtTime(0.0001, t + dur + 0.02); // and stops dead
+    // a slow, uneven slither
+    const lfo = ac.createOscillator();
+    lfo.frequency.value = 5.3;
+    const lg = ac.createGain();
+    lg.gain.value = 0.12;
+    lfo.connect(lg).connect(g.gain);
+    src.connect(f).connect(g).connect(master);
+    src.start(t);
+    lfo.start(t);
+    src.stop(t + dur + 0.1);
+    lfo.stop(t + dur + 0.1);
+    tone(t, 40, dur, 0.12, 'sine', 55);
+  },
+  // the jump scare: a loud crash of noise, a scream of detuned saws and a thump
+  scare() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    noise(t, 0.9, 'highpass', 1200, 0.9);
+    noise(t, 1.2, 'lowpass', 200, 0.9);
+    tone(t, 70, 0.8, 0.8, 'sine', 30);
+    for (const f of [440, 466, 622, 659, 880]) tone(t, f, 1.3, 0.12, 'sawtooth', f * 0.7);
+  },
   rise() {
     if (!ac) return;
     const t = ac.currentTime;

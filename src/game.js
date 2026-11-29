@@ -20,6 +20,8 @@ const PLAYER_SPEED = 34;
 const NEAR = 9;
 // the night window
 const WX = 30, WY = 14, WW = VW - 60, WH = VH - 22;
+// opening the door: it swings open, tentacles creep in, a held breath, then it lunges
+const DOOR = { open: 0.6, creep: 3.6, hush: 4.1, lunge: 5.0, end: 6.8 };
 
 // ---------------------------------------------------------------- setup
 
@@ -411,8 +413,12 @@ function ring(G, n) {
 function updateNight(G, dt, I) {
   const S = G.ns;
   if (S.opened) {
-    S.opened.t += dt;
-    if (S.opened.t > 1.6) { S.opened = null; S.knock = null; S.p = Math.max(S.p, 0.82); setDrone(0.9); }
+    const O = S.opened;
+    O.t += dt;
+    if (!O.creep && O.t > DOOR.open) { O.creep = true; sfx.creep(DOOR.creep - DOOR.open); }
+    if (!O.drip && O.t > 1.6) { O.drip = true; sfx.drip(0.8); later(G, 0.7, () => sfx.drip(0.5)); }
+    if (!O.boo && O.t > DOOR.hush) { O.boo = true; sfx.scare(); }
+    if (O.t > DOOR.end) { S.opened = null; S.knock = null; S.p = Math.max(S.p, 0.82); setDrone(0.9); }
     return;
   }
   if (S.scare && S.scare.t !== undefined) {
@@ -430,7 +436,7 @@ function updateNight(G, dt, I) {
       G.notebookLost = true;
       G.stats.opened++;
       sfx.door();
-      later(G, 0.25, () => sfx.sting());
+      setDrone(0, 0.3);
       return;
     }
     if (k.t > 6.5) { S.knock = null; S.knockAt = null; setDrone(0.9); }
@@ -774,30 +780,188 @@ function drawNight(ctx, G) {
   drawTextCentered(ctx, hint, VW / 2, VH - 7, S.knock ? '#e0a070' : '#9098b0');
 }
 
+// One tentacle: a wobbling chain of pixel blobs from a base along a direction, thick to thin.
+function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1) {
+  const step = 1;
+  let x = bx, y = by, a = ang;
+  for (let s = 0; s < len; s += step) {
+    const k = s / Math.max(1, len);
+    a = ang + Math.sin(s * 0.09 + t * 2.2 + phase) * 0.5 * wobble * (0.3 + k);
+    x += Math.cos(a) * step;
+    y += Math.sin(a) * step;
+    const near = y > 92 ? 1 + (y - 92) / 14 : 1; // closer to you on the floor: thicker
+    const w = Math.max(1, Math.round(thick * near * (1 - k * 0.85)));
+    ctx.fillStyle = '#0b1210';
+    ctx.fillRect(Math.round(x - w / 2), Math.round(y - w / 2), w, w);
+    if (w >= 3) {
+      ctx.fillStyle = '#26362f'; // wet sheen on the top edge
+      ctx.fillRect(Math.round(x - w / 2), Math.round(y - w / 2), w, 1);
+      if (Math.round(s) % 5 === 0) {
+        ctx.fillStyle = '#9aa89e'; // suckers underneath
+        ctx.fillRect(Math.round(x), Math.round(y + w / 2 - 1), 1, 1);
+      }
+    }
+  }
+  // the tip curls
+  ctx.fillStyle = '#0b1210';
+  ctx.fillRect(Math.round(x + Math.cos(a + 1.6)), Math.round(y + Math.sin(a + 1.6)), 1, 1);
+}
+
+// Where the tentacles come from (edges of the doorway) and where they reach.
+const TENTACLES = [
+  // [base x offset from centre, base y, angle, max length, thickness, phase]
+  [-19, 90, 2.6, 74, 6, 0.0], [-19, 62, 3.0, 56, 5, 1.3], [-19, 36, 3.4, 44, 4, 2.1],
+  [19, 88, 0.55, 76, 6, 3.0], [19, 54, 0.1, 54, 5, 4.2], [19, 30, -0.3, 42, 4, 5.0],
+  [-9, 92, 1.95, 40, 7, 0.7], [8, 92, 1.2, 44, 7, 2.6], [0, 92, 1.6, 30, 8, 3.7],
+  [-12, 18, -2.4, 26, 4, 1.9], [12, 18, -0.7, 26, 4, 4.4],
+];
+
 function drawDoorway(ctx, G) {
   const t = G.ns.opened.t;
   const cx = Math.round(VW / 2);
-  ctx.fillStyle = '#000';
+  const top = 18, bot = 92, half = 21;
+
+  if (t > DOOR.lunge) {
+    // after: black, and what it cost you
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, VW, VH);
+    if (t > DOOR.lunge + 0.5) {
+      drawTextCentered(ctx, 'IT REACHES PAST YOU.', VW / 2, 50, '#c0b0a0');
+      drawTextCentered(ctx, 'YOUR NOTEBOOK IS SOAKED.', VW / 2, 58, '#c0b0a0');
+      drawTextCentered(ctx, 'THE DOOR SLAMS.', VW / 2, 66, '#8a8070');
+    }
+    return;
+  }
+
+  if (t > DOOR.hush) return drawLunge(ctx, G, t - DOOR.hush, cx);
+
+  // the room, lit from behind you by a weak lamp
+  ctx.fillStyle = '#120d0c';
   ctx.fillRect(0, 0, VW, VH);
-  ctx.fillStyle = '#2a2420';
-  ctx.fillRect(cx - 32, 8, 64, VH - 8);
-  ctx.fillStyle = '#05070a';
-  ctx.fillRect(cx - 28, 12, 56, VH - 12);
-  ctx.fillStyle = 'rgba(120,130,140,0.25)';
-  ctx.fillRect(cx - 28, 70, 56, VH - 70);
-  if (t > 0.25) {
-    ctx.save();
-    ctx.translate(cx, VH + 4);
-    ctx.scale(5, 5);
-    drawThing(ctx, 0, 0, 22, 1);
-    ctx.restore();
+  ctx.fillStyle = '#18110e';
+  for (let x = 0; x < VW; x += 8) ctx.fillRect(x, 0, 1, bot);
+  // floorboards in perspective
+  ctx.fillStyle = '#21170f';
+  ctx.fillRect(0, bot, VW, VH - bot);
+  ctx.fillStyle = '#17100a';
+  for (let i = -12; i <= 12; i++) {
+    ctx.beginPath();
+    ctx.moveTo(cx + i * 4, bot);
+    ctx.lineTo(cx + i * 20, VH);
+    ctx.lineTo(cx + i * 20 + 1, VH);
+    ctx.lineTo(cx + i * 4 + 1, bot);
+    ctx.fill();
   }
-  if (t > 0.9) {
-    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    ctx.fillRect(0, 48, VW, 16);
-    drawTextCentered(ctx, 'IT REACHES PAST YOU. YOUR NOTEBOOK', VW / 2, 50, '#c0b0a0');
-    drawTextCentered(ctx, 'IS SOAKED. THE DOOR SLAMS.', VW / 2, 57, '#c0b0a0');
+  // doorway: outside is black, with fog and the lake's shimmer
+  ctx.fillStyle = '#020306';
+  ctx.fillRect(cx - half, top, half * 2, bot - top);
+  ctx.fillStyle = 'rgba(90,100,115,0.22)';
+  ctx.fillRect(cx - half, 64 + Math.round(Math.sin(t) * 2), half * 2, 28);
+  ctx.fillStyle = '#1a2a34';
+  for (let i = 0; i < 6; i++) ctx.fillRect(cx - half + ((i * 13 + Math.floor(t * 4)) % (half * 2)), 86 + (i % 3) * 2, 2, 1);
+  // the door swinging open towards you (hinged left)
+  const k = Math.min(1, t / DOOR.open);
+  const open = 1 - Math.pow(1 - k, 3);
+  const dw = Math.round(half * 2 * (1 - open * 0.85));
+  ctx.fillStyle = '#2c1e14';
+  ctx.fillRect(cx - half - Math.round(open * 6), top - Math.round(open * 3), dw, bot - top + Math.round(open * 6));
+  ctx.fillStyle = '#3a2a1c';
+  ctx.fillRect(cx - half - Math.round(open * 6) + dw - 1, top - Math.round(open * 3), 1, bot - top + Math.round(open * 6));
+  // frame
+  ctx.fillStyle = '#3e2e22';
+  ctx.fillRect(cx - half - 3, top - 3, half * 2 + 6, 3);
+  ctx.fillRect(cx - half - 3, top, 3, bot - top);
+  ctx.fillRect(cx + half, top, 3, bot - top);
+  ctx.fillStyle = '#5a4634';
+  ctx.fillRect(cx - half - 4, bot, half * 2 + 8, 2);
+
+  // tentacles creep in: slowly, in jerks, stopping dead in the hush
+  if (t > DOOR.open) {
+    const c = Math.min(1, (t - DOOR.open) / (DOOR.creep - DOOR.open));
+    const eased = c * c * (3 - 2 * c);
+    const jerk = 1 + 0.06 * Math.max(0, Math.sin(t * 5.3));
+    const still = t > DOOR.creep;
+    const tt = still ? DOOR.creep : t;
+    TENTACLES.forEach(([ox, by, ang, max, th, ph], i) => {
+      const delay = (i % 4) * 0.08;
+      const L = Math.max(0, Math.min(1, eased * jerk - delay)) * max;
+      if (L > 1) tentacle(ctx, cx + ox, by, ang, L, tt, ph, th, still ? 0.4 : 1);
+    });
+    // something pale in the dark of the doorway, barely there
+    if (c > 0.55) {
+      ctx.fillStyle = `rgba(200,212,208,${Math.min(0.35, (c - 0.55) * 0.8)})`;
+      ctx.fillRect(cx - 2, 36, 5, 6);
+    }
+    // water spreading across the floor
+    ctx.fillStyle = 'rgba(40,70,80,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(cx, bot + 4 + eased * 10, 8 + eased * 50, 2 + eased * 8, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
+  // dark vignette, so the eye goes to the door
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(0, 0, 30, VH);
+  ctx.fillRect(VW - 30, 0, 30, VH);
+}
+
+// The jump scare: its pale blank face rushes at you, mouth tearing open, tentacles everywhere.
+function drawLunge(ctx, G, u, cx) {
+  const sh = u < 0.5 ? Math.round((Math.random() - 0.5) * 8) : 0;
+  const shy = u < 0.5 ? Math.round((Math.random() - 0.5) * 6) : 0;
+  ctx.fillStyle = u < 0.06 ? '#e8e0d8' : u < 0.12 ? '#4a0a08' : '#000';
+  ctx.fillRect(0, 0, VW, VH);
+  if (u < 0.06) return;
+  ctx.save();
+  ctx.translate(sh, shy);
+  const grow = Math.min(1, u / 0.1);
+  const sc = 7 + grow * 21 + u * 4; // fills the screen almost at once
+  const hw = 3 * sc, hh = 4 * sc;
+  const hx = cx - hw / 2, hy = 64 - hh * 0.42;
+  // the face: grey-white, darker at the edges, wet streaks running down
+  ctx.fillStyle = '#7e8c86';
+  ctx.fillRect(Math.round(hx), Math.round(hy), Math.round(hw), Math.round(hh));
+  const e = Math.round(sc * 0.5);
+  ctx.fillStyle = '#b8c4be';
+  ctx.fillRect(Math.round(hx) + e, Math.round(hy) + e, Math.round(hw) - 2 * e, Math.round(hh) - 2 * e);
+  ctx.fillStyle = '#8e9c96';
+  for (let i = 0; i < 11; i++) ctx.fillRect(Math.round(hx + e + (i * 17) % (hw - 2 * e)), Math.round(hy + e), Math.max(1, Math.round(sc / 8)), Math.round(hh * (0.15 + ((i * 7) % 5) / 7)));
+  // hollow sockets, uneven, each with a pale pinprick
+  const ew = Math.round(hw * 0.2), eh = Math.round(hh * 0.12);
+  [[-1, 0, 1], [1, Math.round(sc * 0.35), 0.8]].forEach(([sx, drop, size]) => {
+    const w = Math.round(ew * size), h = Math.round(eh * size);
+    const ex = Math.round(cx + sx * hw * 0.22 - w / 2), ey = Math.round(hy + hh * 0.16) + drop;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(ex, ey, w, h);
+    ctx.fillRect(ex + Math.round(w * 0.3), ey + h, Math.max(1, Math.round(w * 0.25)), Math.round(h * 1.2)); // running down
+    ctx.fillStyle = '#f4fff8';
+    ctx.fillRect(ex + Math.round(w / 2), ey + Math.round(h / 2), Math.max(1, Math.round(sc / 9)), Math.max(1, Math.round(sc / 9)));
+  });
+  // the mouth tears open, wide, full of thin needle teeth
+  const m = Math.min(1, u / 0.22);
+  const mw = Math.round(hw * 0.7), mh = Math.round(hh * 0.5 * m);
+  const mx = Math.round(cx - mw / 2), my = Math.round(hy + hh * 0.44);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(mx, my, mw, mh);
+  ctx.fillStyle = '#2a0604';
+  ctx.fillRect(mx + Math.round(mw * 0.2), my + Math.round(mh * 0.35), Math.round(mw * 0.6), Math.round(mh * 0.4));
+  ctx.fillStyle = '#e4ece6';
+  const tw = Math.max(1, Math.round(sc / 12));
+  for (let i = 0, x = mx + 2; x < mx + mw - tw - 1; i++, x += tw + Math.max(3, Math.round(sc / 3))) {
+    const up = Math.round(sc * (0.25 + ((i * 5) % 4) * 0.12)), dn = Math.round(sc * (0.2 + ((i * 3) % 4) * 0.1));
+    ctx.fillRect(x, my, tw, up);
+    ctx.fillRect(x, my + up, Math.max(1, tw - 1), Math.round(up * 0.4)); // a needle point
+    if (mh > sc) ctx.fillRect(x + tw + 1, my + mh - dn, tw, dn);
+  }
+  ctx.restore();
+  // tentacles whip across the screen
+  for (let i = 0; i < 7; i++) {
+    const side = i % 2 ? 1 : -1;
+    tentacle(ctx, side > 0 ? -4 : VW + 4, 10 + i * 16, side > 0 ? 0.25 - i * 0.06 : Math.PI - 0.25 + i * 0.06, 60 + grow * 50, G.time * 6, i, 7, 2);
+  }
+  // red edge
+  ctx.fillStyle = 'rgba(120,10,8,0.35)';
+  ctx.fillRect(0, 0, VW, 6);
+  ctx.fillRect(0, VH - 6, VW, 6);
 }
 
 function drawEnding(ctx, G) {
