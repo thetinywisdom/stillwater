@@ -2,7 +2,7 @@
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
 import {
-  VW, VH, WORLD_W, FOOT, LAKE_Y, HOUSES, doorX, houseX, buildStreet,
+  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, buildStreet,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, makeFog, drawFog,
 } from './world.js';
 import {
@@ -38,7 +38,7 @@ function newRun(G, seed) {
   G.neighbours = makeNeighbours(G.rng);
   G.notebook = {};
   G.fog = makeFog(G.rng);
-  G.player = { x: doorX(0), facing: 1, moving: false, walkT: 0, stepAcc: 0, h: 15 };
+  G.player = { x: doorX(0), y: FOOT + 2, facing: 'right', moving: false, walkT: 0, stepAcc: 0, h: 15 };
   G.camX = 0;
   G.nb = { open: false, page: 0 };
   G.bubbles = [];
@@ -81,7 +81,8 @@ function resetPositions(G) {
     n.dissolve = null;
   }
   G.player.x = doorX(0) + 6;
-  G.player.facing = 1;
+  G.player.facing = 'right';
+  G.player.y = FOOT + 2;
   G.bubbles = [];
   G.confirm = null;
   G.toast = null;
@@ -250,22 +251,28 @@ function nearest(G) {
   for (const n of living(G)) {
     if (n.dissolve) continue;
     const d = Math.abs(n.x - G.player.x);
+    if (Math.abs(G.player.y - FOOT) > 7) continue;
     if (d < bd) { bd = d; best = n; }
   }
   return best;
 }
 
-const atHome = (G) => Math.abs(G.player.x - doorX(0)) < 9;
+const atHome = (G) => Math.abs(G.player.x - doorX(0)) < 9 && G.player.y < FOOT + 5;
 
 function updateWorld(G, dt, I) {
   const P = G.player;
-  let dx = 0;
+  let dx = 0, dy = 0;
   if (I.down.has('left')) dx -= 1;
   if (I.down.has('right')) dx += 1;
-  P.moving = dx !== 0;
+  if (I.down.has('up')) dy -= 1;
+  if (I.down.has('down')) dy += 1;
+  P.moving = dx !== 0 || dy !== 0;
   if (P.moving) {
-    P.facing = dx;
-    P.x = Math.max(4, Math.min(WORLD_W - 10, P.x + dx * PLAYER_SPEED * dt));
+    P.facing = dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+    const k = dx && dy ? 0.75 : 1;
+    P.x = Math.max(4, Math.min(WORLD_W - 10, P.x + dx * PLAYER_SPEED * k * dt));
+    // across the street: from the pavement by the houses to the lake wall
+    P.y = Math.max(GROUND + 5, Math.min(LAKE_Y - 1, P.y + dy * PLAYER_SPEED * 0.6 * k * dt));
     P.walkT += dt;
     P.stepAcc += dt;
     if (P.stepAcc > 0.24) { P.stepAcc = 0; sfx.step(); }
@@ -332,7 +339,7 @@ function updateDusk(G, dt, I) {
 }
 
 function greet(G, n, words) {
-  G.player.facing = n.x >= G.player.x ? 1 : -1;
+  G.player.facing = n.x >= G.player.x ? 'right' : 'left';
   say(G, 'player', words, 0, 0.75);
   const reply = n.tells.has('echo') ? words : n.line;
   say(G, n.id, reply, 0.7, 3);
@@ -374,7 +381,7 @@ function ring(G, n) {
   G.resolving = true;
   sfx.bell();
   say(G, 'player', 'DING!', 0, 1.2);
-  G.player.facing = n.x >= G.player.x ? 1 : -1;
+  G.player.facing = n.x >= G.player.x ? 'right' : 'left';
   later(G, 1.4, () => {
     if (n.state === 'copy') {
       n.dissolve = { t: 0 };
@@ -538,6 +545,7 @@ function drawStreetScene(ctx, G, o) {
     if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - camX) - 2, FOOT - 1, 2, 1); }
   }
   // people, sorted so nearer ones overlap correctly
+  let youDrawn = o.drawPlayer === false;
   for (const n of living(G)) {
     if (n.dissolve) {
       const k = n.dissolve.t / 1.6;
@@ -548,11 +556,12 @@ function drawStreetScene(ctx, G, o) {
       ctx.fillRect(Math.round(n.x - camX) - 2 - Math.round(k * 4), FOOT - 1, 5 + Math.round(k * 8), 1);
       continue;
     }
+    if (!youDrawn && G.player.y < FOOT) { youDrawn = true; drawPlayer(ctx, G.player, camX, G.time); }
     const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until);
     drawNeighbour(ctx, n, camX, G.time, talking);
   }
-  // you stand a step nearer the camera, so you never hide anyone
-  if (o.drawPlayer !== false) drawPlayer(ctx, G.player, camX, G.time);
+  // you're drawn behind the neighbours when further back than them, in front when nearer
+  if (!youDrawn) drawPlayer(ctx, G.player, camX, G.time);
   for (const p of G.parts) {
     if (p.kind === 'drip') { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(p.x - camX) - 2, Math.round(p.y), 1, 1); }
   }
@@ -628,7 +637,8 @@ function drawBubbles(ctx, G) {
   for (const b of G.bubbles) {
     if (G.time < b.from || G.time > b.until) continue;
     let x, h;
-    if (b.who === 'player') { x = G.player.x; h = G.player.h; }
+    let foot = FOOT;
+    if (b.who === 'player') { x = G.player.x; h = G.player.h; foot = G.player.y; }
     else {
       const n = G.neighbours[b.who];
       if (!living(G).includes(n)) continue;
@@ -639,7 +649,7 @@ function drawBubbles(ctx, G) {
     const bh = lines.length * 6 + 3;
     let bx = Math.round(x - G.camX - w / 2);
     bx = Math.max(1, Math.min(VW - w - 1, bx));
-    const by = FOOT - h - 4 - bh;
+    const by = foot - h - 4 - bh;
     ctx.fillStyle = '#e8e4d8';
     ctx.fillRect(bx, by, w, bh);
     ctx.fillRect(Math.round(x - G.camX), by + bh, 1, 2);

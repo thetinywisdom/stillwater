@@ -181,6 +181,6 @@ export function drawNeighbour(ctx, n, camX, t, talking = false) {
   }, n.walkT + (talking ? t : 0));
 }
 
-export function drawPlayer(ctx, P, camX, t, foot = FOOT + 2) {
-  drawCharacter(ctx, { ...PLAYER_LOOK, size: P.h > 15 ? 'tall' : undefined, x: P.x - camX, y: foot, facing: P.facing > 0 ? 'right' : 'left', walking: P.moving, you: true }, P.walkT);
+export function drawPlayer(ctx, P, camX, t) {
+  drawCharacter(ctx, { ...PLAYER_LOOK, size: P.h > 15 ? 'tall' : undefined, x: P.x - camX, y: P.y, facing: P.facing, walking: P.moving, you: true }, P.walkT);
 }

@@ -25,7 +25,7 @@ Opening `index.html` straight from disk won't work, because browsers block ES mo
 
 | Key | Does |
 | --- | --- |
-| Arrows / WASD | Walk |
+| Arrows / WASD | Walk (left, right, and up and down across the street) |
 | E | Greet, go inside, open the door |
 | B | Ring the bell on someone (morning) |
 | N | Notebook (Left/Right to flip pages) |
