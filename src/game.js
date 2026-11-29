@@ -12,9 +12,13 @@ import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
 import { record, drawNotebook } from './notebook.js';
 import { sfx, setDrone, blip } from './audio.js';
+import { TELL_TALK, makeMorningTalk, retort, SQUABBLES, duskLine, lakeClue, rumours, reaction } from './talk.js';
 
 export const NIGHTS = 5;
-const DUSK_LEN = 80;
+const DUSK_LEN = 80; // the first dusk; later ones are shorter
+const DUSK_LATER = 60;
+const TOWN_RINGS_AT = 75; // seconds of morning before the town rings the bell itself
+const QUIET_LEN = 45; // after the last ring, the day passes on its own
 const NIGHT_LEN = 32;
 const PLAYER_SPEED = 34;
 const NEAR = 9;
@@ -56,6 +60,13 @@ function newRun(G, seed) {
   G.pending = [];
   G.stats = { found: 0, wrong: 0, opened: 0, noticed: 0 };
   G.t = 0;
+  G.duskLen = DUSK_LEN;
+  G.talk = {};
+  G.heard = [];
+  G.plan = null;
+  G.argue = null;
+  G.after = null;
+  G.quiet = false;
 }
 
 const living = (G) => G.neighbours.filter((n) => n.state === 'real' || n.state === 'copy');
@@ -94,7 +105,10 @@ function resetPositions(G) {
     n.x = o.spotX + G.rng.int(-3, 3);
     n.pause = G.rng.next() * 2;
     n.dissolve = null;
+    n.yOff = 0;
   }
+  for (const n of G.neighbours) n.sink = null;
+  G.argue = null;
   G.player.x = doorX(0) + 6;
   G.player.facing = 'right';
   G.player.y = FOOT + 2;
@@ -111,12 +125,25 @@ function startDusk(G) {
   G.t = 0;
   G.notebookLost = false;
   G.parts = [];
+  G.duskLen = G.night === 1 ? DUSK_LEN : DUSK_LATER;
+  G.argueAt = 18 + G.rng.next() * 18;
+  // the real ones you saved come back up out of the lake
+  const back = G.neighbours.filter((n) => n.state === 'found' && n.foundOn === G.night - 1);
+  for (const n of back) {
+    n.returning = true;
+    n.rise = { t: null };
+    n.back = G.night;
+  }
+  for (const n of back) n.clue = lakeClue(G, n, G.rng);
   resetPositions(G);
   setDrone(0.5);
   const met = Object.keys(G.notebook).length;
   const lines = G.night === 1
     ? ['SOMETHING COMES UP FROM THE LAKE.', 'GREET YOUR NEIGHBOURS BEFORE DARK.', 'YOUR NOTEBOOK WILL REMEMBER THEM.']
-    : [`${living(G).length} NEIGHBOURS LEFT. ${met < 8 ? 'MEET THE REST.' : 'WATCH THEM.'}`, 'GO HOME BEFORE DARK.'];
+    : [`${living(G).length + back.length} NEIGHBOURS LEFT. ${met < 8 ? 'MEET THE REST.' : 'WATCH THEM.'}`, 'GO HOME BEFORE DARK.'];
+  if (back.length) {
+    lines.unshift(`${back.map((n) => n.name).join(' AND ')} CAME BACK UP FROM THE LAKE.`, 'ASK WHAT THEY SAW DOWN THERE.', '');
+  }
   showCard(G, `DUSK, NIGHT ${G.night}`, lines.concat(['', '[ARROWS] WALK  [E] GREET  [N] NOTEBOOK']));
 }
 
@@ -128,9 +155,8 @@ function startNight(G) {
   G.confirm = null;
   const rng = G.rng;
   // the lake takes one; every copy already in town takes one more (from night 2)
-  const pool = rng.shuffle(reals(G));
-  const count = Math.min(pool.length, 1 + (G.night >= 2 ? copies(G).length : 0));
-  const victims = pool.slice(0, count);
+  const plan = G.plan && G.plan.night === G.night ? G.plan : planNight(G);
+  const victims = plan.victims.map((id) => G.neighbours[id]).filter((n) => n.state === 'real');
   const v = victims[0];
   const camX = Math.max(0, houseX(1) - WX - 6);
   let targetX = camX + WX + WW + 24;
@@ -141,7 +167,7 @@ function startNight(G) {
   }
   G.ns = {
     victims, camX, targetX, riseX, p: 0, fogAmt: 0.3, wipeSeen: 0, noticed: false, freeze: 0,
-    knockAt: G.night >= 2 && rng.chance(0.45) ? 0.72 : null, knock: null, opened: null, scared: false,
+    knockAt: plan.knock ? 0.72 : null, knock: null, opened: null, scared: false,
     lightsOff: Array.from({ length: HOUSES }, (_, i) => 0.3 + rng.next() * 0.45), squeakT: 0, rose: false,
   };
   setDrone(0.9);
@@ -151,9 +177,20 @@ function startNight(G) {
   ]);
 }
 
+// Decide tonight ahead of time, so a neighbour can have heard a rumour about it.
+// The lake takes one; every copy already in town takes one more (from night 2).
+function planNight(G, night = G.night) {
+  const rng = G.rng;
+  const pool = rng.shuffle(reals(G));
+  const count = Math.min(pool.length, 1 + (night >= 2 ? copies(G).length : 0));
+  G.plan = { night, victims: pool.slice(0, count).map((n) => n.id), knock: night >= 2 && rng.chance(0.45) };
+  return G.plan;
+}
+
 function startMorning(G) {
   G.mode = 'morning';
   G.t = 0;
+  G.plan = null;
   for (const v of G.ns.victims) makeCopy(v, G.night, G.rng, G.neighbours);
   if (G.night === 4 && G.fakeNote === null) {
     const c = reals(G).filter((n) => G.notebook[n.id]);
@@ -161,6 +198,15 @@ function startMorning(G) {
   }
   resetPositions(G);
   G.rings = copies(G).length;
+  G.talk = makeMorningTalk(G, G.rng, living(G));
+  G.after = null;
+  G.quiet = false;
+  G.townAt = TOWN_RINGS_AT;
+  G.townWarned = 0;
+  G.argueAt = 8 + G.rng.next() * 8;
+  G.argueAgain = true;
+  for (const n of G.neighbours) n.sulk = false;
+  if (G.rings === 0) goQuiet(G);
   G.lampFail = G.night === NIGHTS ? 35 : null;
   G.lampToasted = false;
   G.resolving = false;
@@ -170,6 +216,7 @@ function startMorning(G) {
     `${c === 1 ? 'ONE OF THEM IS' : `${c} OF THEM ARE`} NOT WHO THEY WERE.`,
     `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
     G.notebookLost ? 'YOUR NOTEBOOK IS SOAKED THROUGH.' : 'CHECK THEM AGAINST YOUR NOTEBOOK.',
+    'LISTEN. THEY WILL BLAME EACH OTHER.',
     ...(G.night === 1 ? ['HEIGHT, COAT, SPOT, WINDOW, WALK...', 'A COPY ALWAYS GETS SOMETHING WRONG.'] : []),
     '', '[B] RING A BELL  [N] NOTEBOOK',
   ]);
@@ -180,6 +227,7 @@ function endMorning(G) {
   const r = reals(G).length;
   if (c > 0 && c >= r) return startEnding(G, 'hollow');
   if (G.night >= NIGHTS) return startEnding(G, c === 0 ? 'clear' : 'hollow');
+  if (!G.plan || G.plan.night !== G.night + 1) planNight(G, G.night + 1);
   G.night++;
   startDusk(G);
 }
@@ -193,7 +241,10 @@ function startEnding(G, kind) {
   resetPositions(G);
   G.player.x = Math.max(60, Math.min(WORLD_W - 100, G.player.x));
   if (kind === 'hollow') { setDrone(1); sfx.sting(); }
-  if (kind === 'clear') setDrone(0.15, 4);
+  if (kind === 'clear') {
+    setDrone(0.15, 4);
+    for (const n of G.neighbours) if (n.state === 'found') { n.returning = true; n.rise = { t: null }; n.back = G.night + 1; }
+  }
   if (kind === 'secret') { setDrone(0.8); sfx.sting(); G.player.h = 16; }
 }
 
@@ -209,7 +260,8 @@ export function update(G, dt, I) {
       'DUSK: GREET EVERYONE, TAKE NOTES.',
       'NIGHT: STAY IN. NEVER OPEN THE DOOR.',
       'MORNING: RING THE BELL ON EACH COPY.',
-      'A WRONG RING COSTS A REAL NEIGHBOUR.',
+      'A WRONG RING SENDS SOMEONE REAL IN.',
+      'LISTEN: THEY BLAME EACH OTHER.',
       '', '[ARROWS] WALK  [E] GREET  [B] RING',
       '[N] NOTEBOOK  [M] SOUND',
       'NIGHT: [UP] WIPE GLASS  [SPACE] WAIT',
@@ -249,8 +301,10 @@ export function update(G, dt, I) {
     }
   }
   if (G.nb.open) {
-    if (I.pressed.has('left')) { G.nb.page = (G.nb.page + 7) % 8; sfx.page(); }
-    if (I.pressed.has('right')) { G.nb.page = (G.nb.page + 1) % 8; sfx.page(); }
+    const order = [0, 1, 2, 3, 4, 5, 6, 7, 9];
+    const at = Math.max(0, order.indexOf(G.nb.page));
+    if (I.pressed.has('left')) { G.nb.page = order[(at + 8) % 9]; sfx.page(); }
+    if (I.pressed.has('right')) { G.nb.page = order[(at + 1) % 9]; sfx.page(); }
     if (I.pressed.has('esc')) G.nb.open = false;
     return; // time stops while you read
   }
@@ -265,7 +319,7 @@ function nearest(G) {
   let best = null;
   let bd = NEAR;
   for (const n of living(G)) {
-    if (n.dissolve) continue;
+    if (n.dissolve || n.rise) continue;
     const d = Math.abs(n.x - G.player.x);
     if (Math.abs(G.player.y - FOOT) > 7) continue;
     if (d < bd) { bd = d; best = n; }
@@ -296,8 +350,13 @@ function updateWorld(G, dt, I) {
   }
   G.camX = Math.max(0, Math.min(WORLD_W - VW, Math.round(P.x - VW / 2)));
   const stare = G.time < G.stareUntil;
+  stepLake(G, dt);
+  updateArgue(G, dt);
+  const A = G.argue;
   for (const n of living(G)) {
-    if (n.dissolve) continue;
+    if (n.dissolve || n.rise) continue;
+    if (A && A.phase !== 'back' && (n === A.a || n === A.b)) continue;
+    if (A && A.phase === 'back' && n === A.a) continue;
     const wasX = n.x;
     updateNeighbour(n, { dt, t: G.t, playerX: P.x, camX: G.camX, stare, rng: G.rng });
     if (n.tells.has('wet')) wetFx(G, n, dt, wasX);
@@ -315,6 +374,7 @@ function updateWorld(G, dt, I) {
     if (n.dissolve.t > 1.6) {
       n.dissolve = null;
       n.state = 'found';
+      n.foundOn = G.night;
       G.parts.push({ kind: 'puddle', x: n.x, life: 9999 });
     }
   }
@@ -334,8 +394,155 @@ function wetFx(G, n, dt, wasX) {
   }
 }
 
+// Coming up out of the lake (saved neighbours) and walking down into it (a wrong ring).
+function stepLake(G, dt) {
+  const P = G.player;
+  for (const n of G.neighbours) {
+    if (n.rise) {
+      const R = n.rise;
+      if (R.t === null) {
+        // wait until you're near enough to see it, or a while has passed
+        if (Math.abs(P.x - n.spotX) < 80 || G.t > 20 || G.mode === 'ending') {
+          R.t = 0;
+          n.state = 'real';
+          n.tells = new Set();
+          n.fake = null;
+          n.x = n.spotX;
+          n.yOff = 16;
+          n.facing = 'up';
+          sfx.splash();
+          if (G.mode !== 'ending') toast(G, `${n.name} WALKS UP OUT OF THE LAKE.`, 3.5);
+        }
+        continue;
+      }
+      R.t += dt;
+      const k = Math.min(1, R.t / 2.8);
+      n.yOff = Math.round(16 * (1 - k));
+      n.moving = true;
+      n.walkT += dt;
+      n.soakT = 8;
+      if (k >= 1) { n.rise = null; n.moving = false; n.facing = 'down'; n.yOff = 0; n.returning = false; }
+    }
+    if (n.soakT > 0) {
+      n.soakT -= dt;
+      n.dripT = (n.dripT || 0) - dt;
+      if (n.dripT <= 0) { n.dripT = 0.25 + G.rng.next() * 0.3; G.parts.push({ kind: 'drip', x: n.x + G.rng.int(0, 4), y: FOOT - 9 + (n.yOff || 0), vy: 8, life: 2 }); }
+    }
+    if (n.sink) {
+      n.sink.t += dt;
+      n.facing = 'down';
+      n.moving = true;
+      n.walkT += dt;
+      n.yOff = Math.round(Math.max(0, n.sink.t - 0.6) * 6);
+      if (n.yOff > 20) n.sink = null;
+    }
+  }
+}
+
+// Two neighbours having it out in the street. One walks over to the other and says it to their face.
+function startArgue(G, a, b, lines, log) {
+  G.argue = { a, b, lines, log, phase: 'walk', i: 0, next: 0, wait: 0, told: false };
+}
+
+function updateArgue(G, dt) {
+  const A = G.argue;
+  if (!A) {
+    if (G.mode === 'morning' && !G.quiet && G.t > G.argueAt) {
+      G.argueAt = G.argueAgain ? G.t + 30 : Infinity;
+      G.argueAgain = false;
+      const options = Object.values(G.talk).filter((s) => s.kind === 'accuse' && isHere(G, s.from) && isHere(G, s.to)
+        && Math.abs(G.neighbours[s.from].x - G.neighbours[s.to].x) < 160);
+      if (options.length) {
+        const s = G.rng.pick(options);
+        const a = G.neighbours[s.from], b = G.neighbours[s.to];
+        startArgue(G, a, b, [[a, `${b.name}! ${s.face}`], [b, retort(b, G.rng)], [a, "I'M WATCHING YOU."]], s);
+      }
+    }
+    if (G.mode === 'dusk' && G.t > G.argueAt && G.night > 1) {
+      G.argueAt = Infinity;
+      const ls = G.rng.shuffle(living(G).filter((n) => isHere(G, n.id)));
+      const a = ls[0], b = ls.slice(1).sort((p, q) => Math.abs(p.x - a.x) - Math.abs(q.x - a.x))[0];
+      if (a && b) {
+        // a copy still walking around gets called out; otherwise just frayed nerves
+        const c = [a, b].find((n) => n.state === 'copy');
+        if (c && c.tells.size) {
+          const other = c === a ? b : a;
+          const tt = TELL_TALK[G.rng.pick([...c.tells])];
+          const t = { face: tt[1], tag: tt[2] };
+          startArgue(G, other, c, [[other, `${c.name}! ${t.face}`], [c, retort(c, G.rng)], [other, 'GET AWAY FROM ME.']], { from: other.id, to: c.id, kind: 'accuse', tag: t.tag });
+        } else {
+          const sq = G.rng.pick(SQUABBLES);
+          startArgue(G, a, b, [[a, sq[0]], [b, sq[1]]], null);
+        }
+      }
+    }
+    return;
+  }
+  const { a, b } = A;
+  if (!isHere(G, a.id) || !isHere(G, b.id) || G.time > (A.giveUp ??= G.time + 40)) { endArgue(G); return; }
+  if (A.phase === 'walk') {
+    const tx = b.x + (a.x < b.x ? -7 : 7);
+    const d = tx - a.x;
+    a.facing = d > 0 ? 'right' : 'left';
+    if (Math.abs(d) < 1) { A.phase = 'talk'; a.moving = false; }
+    else { a.x += Math.sign(d) * Math.min(Math.abs(d), 22 * dt); a.moving = true; a.walkT += dt; }
+    b.moving = false;
+    return;
+  }
+  if (A.phase === 'talk') {
+    a.facing = b.x > a.x ? 'right' : 'left';
+    b.facing = a.x > b.x ? 'right' : 'left';
+    const near = Math.abs(G.player.x - b.x) < 70;
+    if (!near) {
+      if (!A.told && Math.abs(G.player.x - b.x) > 110) { A.told = true; toast(G, `RAISED VOICES BY NO.${b.home}.`, 3); }
+      return;
+    }
+    A.wait -= dt;
+    if (A.wait > 0) return;
+    if (A.i >= A.lines.length) {
+      if (A.log) hear(G, A.log);
+      A.phase = 'back';
+      return;
+    }
+    const [who, text] = A.lines[A.i++];
+    say(G, who.id, text, 0, 2);
+    A.wait = text.length / 28 + 1.6;
+    return;
+  }
+  // back to where they belong
+  const sx = observed(a).spotX;
+  const d = sx - a.x;
+  if (Math.abs(d) < 1) { a.moving = false; endArgue(G); return; }
+  a.facing = d > 0 ? 'right' : 'left';
+  a.x += Math.sign(d) * Math.min(Math.abs(d), 16 * dt);
+  a.moving = true;
+  a.walkT += dt;
+}
+
+function endArgue(G) {
+  const A = G.argue;
+  G.argue = null;
+  if (!A) return;
+  // whoever walked over walks home without snapping
+  if (A.phase !== 'back' && isHere(G, A.a.id)) {
+    const sx = observed(A.a).spotX;
+    if (Math.abs(sx - A.a.x) > 2) G.argue = { ...A, phase: 'back', lines: [], log: null };
+  }
+}
+
+const isHere = (G, id) => {
+  const n = G.neighbours[id];
+  return (n.state === 'real' || n.state === 'copy') && !n.dissolve && !n.rise;
+};
+
+// Remember who said what about whom today (shown on the last notebook page).
+function hear(G, s) {
+  if (G.heard.some((h) => h.night === G.night && h.from === s.from && h.to === s.to && h.kind === s.kind)) return;
+  G.heard.push({ night: G.night, from: s.from, to: s.to, kind: s.kind, tag: s.tag });
+}
+
 function updateDusk(G, dt, I) {
-  const p = G.t / DUSK_LEN;
+  const p = G.t / G.duskLen;
   if (p >= 1) {
     G.confirm = null;
     showCard(G, 'THE LAMPS ARE LIT', ['YOU HURRY HOME AND LOCK THE DOOR.'], { maxT: 3, onClose: () => startNight(G) });
@@ -357,7 +564,7 @@ function updateDusk(G, dt, I) {
 function greet(G, n, words) {
   G.player.facing = n.x >= G.player.x ? 'right' : 'left';
   say(G, 'player', words, 0, 0.75);
-  const reply = n.tells.has('echo') ? words : n.line;
+  const reply = n.tells.has('echo') ? words : replyFor(G, n);
   say(G, n.id, reply, 0.7, 3);
   if (n.tells.has('echo')) later(G, 0.7, () => sfx.drip(0.6));
   if (G.mode === 'dusk' && !G.notebookLost) {
@@ -365,7 +572,48 @@ function greet(G, n, words) {
   }
 }
 
+// What a neighbour says when you greet them, depending on the time of day and what's happened.
+function replyFor(G, n) {
+  if (G.mode === 'dusk') {
+    if (!G.notebook[n.id] && !G.notebookLost) return n.line; // the first meeting, for your notes
+    if (!n.dl || n.dl.night !== G.night) n.dl = { night: G.night, text: duskLine(G, n, G.rng) };
+    return n.dl.text;
+  }
+  if (n.sulk) return "I'M NOT TALKING TO YOU.";
+  if (G.quiet) return (G.after && G.after[n.id]) || n.line;
+  if (n.back === G.night && n.clue) return n.clue;
+  const s = G.talk[n.id];
+  if (s && isHere(G, s.to)) { hear(G, s); return s.text; }
+  return n.line;
+}
+
+// After the last ring: people react, and someone has heard something about tonight.
+function goQuiet(G) {
+  G.quiet = true;
+  G.quietAt = G.t;
+  G.confirm = null;
+  const plan = planNight(G, G.night + 1);
+  G.after = rumours(G, G.rng, living(G), plan);
+  if (G.night < NIGHTS) toast(G, 'THE BELL IS QUIET. TALK, OR GO HOME.', 4);
+}
+
 function updateMorning(G, dt, I) {
+  // nobody rings it? then the town will, for whoever gets blamed the most
+  if (!G.quiet && G.rings > 0 && !G.resolving) {
+    const left = G.townAt - G.t;
+    if (left < 20 && G.townWarned < 1) { G.townWarned = 1; toast(G, 'THE NEIGHBOURS ARE GETTING RESTLESS.', 3.5); }
+    if (left < 8 && G.townWarned < 2) { G.townWarned = 2; toast(G, "THEY'RE GATHERING AT THE BELL.", 3.5); sfx.knock(); }
+    if (left <= 0) {
+      G.townWarned = 0;
+      G.townAt = G.t + 45;
+      const n = mostBlamed(G);
+      if (n) return ring(G, n, true);
+    }
+  }
+  if (G.quiet && G.t - G.quietAt > QUIET_LEN && !G.card) {
+    showCard(G, 'THE DAY PASSES', ['THE LIGHT GOES GREY, THEN GOLD.'], { maxT: 3, onClose: () => endMorning(G) });
+    return;
+  }
   if (G.lampFail !== null && G.t > G.lampFail && !G.lampToasted) {
     G.lampToasted = true;
     toast(G, 'THE LAMP GUTTERS OUT.', 3);
@@ -391,34 +639,62 @@ function updateMorning(G, dt, I) {
   }
 }
 
-function ring(G, n) {
+function mostBlamed(G) {
+  const score = new Map();
+  for (const s of Object.values(G.talk)) {
+    if (s.kind !== 'accuse' || !isHere(G, s.to)) continue;
+    score.set(s.to, (score.get(s.to) || 0) + 1 + G.rng.next() * 0.5);
+  }
+  let best = null, bs = -1;
+  for (const [id, v] of score) if (v > bs) { bs = v; best = G.neighbours[id]; }
+  return best || G.rng.pick(living(G));
+}
+
+function ring(G, n, byTown = false) {
   G.confirm = null;
   G.rings--;
   G.resolving = true;
+  if (G.argue) endArgue(G);
   sfx.bell();
-  say(G, 'player', 'DING!', 0, 1.2);
-  G.player.facing = n.x >= G.player.x ? 'right' : 'left';
+  if (byTown) toast(G, `THE TOWN RINGS THE BELL FOR ${n.name}.`, 3);
+  else {
+    say(G, 'player', 'DING!', 0, 1.2);
+    G.player.facing = n.x >= G.player.x ? 'right' : 'left';
+  }
   later(G, 1.4, () => {
-    if (n.state === 'copy') {
+    const wasCopy = n.state === 'copy';
+    if (wasCopy) {
       n.dissolve = { t: 0 };
       sfx.splash();
       G.stats.found++;
-      toast(G, `IT WAS NOT ${n.name}.`, 3.5);
+      toast(G, `IT WASN'T ${n.name}. ${n.name} IS UNDER THE LAKE.`, 4);
     } else {
+      // the old rule: whoever the bell names walks into the lake
       n.state = 'gone';
+      n.sink = { t: 0 };
       G.stats.wrong++;
       G.stareUntil = G.time + 2.2;
       sfx.sting();
-      toast(G, `${n.name} WAS REAL. THEY TAKE ${n.name} AWAY.`, 4);
+      toast(G, `${n.name} WAS REAL. ${n.name} WALKS INTO THE LAKE.`, 4.5);
+      // whoever lived nearest won't forgive you today
+      const friend = living(G).filter((m) => m.state === 'real').sort((a, b) => Math.abs(a.home - n.home) - Math.abs(b.home - n.home))[0];
+      if (friend && !byTown) friend.sulk = true;
     }
+    // the street reacts, nearest first
+    const near = living(G).filter((m) => m !== n && !m.dissolve && Math.abs(m.x - n.x) < 90)
+      .sort((a, b) => Math.abs(a.x - n.x) - Math.abs(b.x - n.x)).slice(0, 3);
+    near.forEach((m, i) => say(G, m.id, m.sulk && !wasCopy ? 'YOU DID THIS.' : reaction(G, m, n, wasCopy, G.talk, G.rng), 0.9 + i * 1.1, 2.4));
     later(G, 2.6, () => {
       G.resolving = false;
       if (G.rings === 0) {
         const c = copies(G).length;
-        showCard(G, 'THE BELL IS QUIET', [
-          c ? `YOU FEEL ${c === 1 ? 'ONE' : c} STILL WATCHING YOU.` : 'THE STREET FEELS LIKE ITSELF AGAIN.',
-          'THE DAY PASSES.',
-        ], { maxT: 5, onClose: () => endMorning(G) });
+        if (c > 0 && c >= reals(G).length) return showCard(G, 'THE BELL IS QUIET', ['NOBODY ON THE STREET IS WHO THEY WERE.'], { maxT: 4, onClose: () => endMorning(G) });
+        if (G.night >= NIGHTS) {
+          return showCard(G, 'THE BELL IS QUIET', [
+            c ? `YOU FEEL ${c === 1 ? 'ONE' : c} STILL WATCHING YOU.` : 'THE STREET FEELS LIKE ITSELF AGAIN.',
+          ], { maxT: 5, onClose: () => endMorning(G) });
+        }
+        goQuiet(G);
       }
     });
   });
@@ -523,7 +799,9 @@ function updateEnding(G, dt, I) {
     return;
   }
   const stare = G.ending === 'hollow' || (G.ending === 'secret' && G.t > 2);
+  stepLake(G, dt);
   for (const n of living(G)) {
+    if (n.rise) continue;
     updateNeighbour(n, { dt, t: G.t, playerX: G.player.x, camX: G.camX, stare, rng: G.rng });
   }
   G.camX = Math.max(0, Math.min(WORLD_W - VW, Math.round(G.player.x - VW / 2)));
@@ -566,7 +844,7 @@ function drawStreetScene(ctx, G, o) {
   }
   // people, sorted so nearer ones overlap correctly
   let youDrawn = o.drawPlayer === false;
-  for (const n of living(G)) {
+  for (const n of living(G).concat(G.neighbours.filter((m) => m.sink))) {
     if (n.dissolve) {
       const k = n.dissolve.t / 1.6;
       const o2 = observed(n);
@@ -596,7 +874,7 @@ export function draw(ctx, G) {
   else if (G.mode === 'night') drawNight(ctx, G);
   else if (G.mode === 'ending') drawEnding(ctx, G);
   else {
-    const p = Math.min(1, G.t / DUSK_LEN);
+    const p = Math.min(1, G.t / G.duskLen);
     let o;
     if (G.mode === 'dusk') {
       o = { mood: `rgb(${Math.round(205 - p * 85)},${Math.round(178 - p * 68)},${Math.round(196 - p * 56)})`, light: 1 - p * 0.8, tint: 'dusk', dark: p * 0.5, lamp: p > 0.35 ? 1 : 0, fog: 0.5 + p * 0.6 + G.night * 0.1, windows: windowsFor(G, p, 'dusk') };
@@ -617,7 +895,7 @@ function drawHud(ctx, G) {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, VW, 9);
   if (G.mode === 'dusk') {
-    const mins = Math.floor((G.t / DUSK_LEN) * 120);
+    const mins = Math.floor((G.t / G.duskLen) * 120);
     const hh = 6 + Math.floor((40 + mins) / 60);
     const mm = (40 + mins) % 60;
     drawText(ctx, `DUSK ${G.night}  ${hh}:${String(mm).padStart(2, '0')}PM`, 2, 2, '#b8a8c8');
@@ -1000,22 +1278,27 @@ function drawEnding(ctx, G) {
   }
   if (G.nb.open) { drawNotebook(ctx, G, 8); return; }
   ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(0, 10, VW, 34);
+  ctx.fillRect(0, 10, VW, 41);
   const left = reals(G).length;
+  const back = G.neighbours.filter((n) => n.back === G.night + 1).length;
   if (G.ending === 'clear') {
     drawTextCentered(ctx, 'CLEAR MORNING', VW / 2, 13, '#f0e0b0', 2);
     drawTextCentered(ctx, 'THE FOG LIFTS. THE LAKE GOES FLAT.', VW / 2, 26, '#d0c8b8');
-    drawTextCentered(ctx, `${left} NEIGHBOUR${left === 1 ? '' : 'S'} WAVE${left === 1 ? 'S' : ''} AT YOU.`, VW / 2, 33, '#d0c8b8');
+    drawTextCentered(ctx, `${left - back} NEIGHBOUR${left - back === 1 ? '' : 'S'} WAVE${left - back === 1 ? 'S' : ''} AT YOU.`, VW / 2, 33, '#d0c8b8');
+    const lost = G.neighbours.filter((n) => n.state === 'gone').length;
+    drawTextCentered(ctx, back ? `${back} MORE WALK${back === 1 ? 'S' : ''} UP OUT OF THE WATER.` : lost ? `${lost} STAY${lost === 1 ? 'S' : ''} UNDER THE LAKE FOR GOOD.` : 'NOBODY WAS LEFT UNDER THE LAKE.', VW / 2, 40, '#a8b0a8');
     if (G.t > 3) drawTextCentered(ctx, '[N] ONE PAGE UNREAD  [ENTER] AGAIN', VW / 2, 92, '#b0a890');
   } else if (G.ending === 'hollow') {
     drawTextCentered(ctx, 'HOLLOW TOWN', VW / 2, 13, '#c8d4d0', 2);
     drawTextCentered(ctx, 'THE WHOLE STREET TURNS TO LOOK AT YOU.', VW / 2, 26, '#a8b4b0');
     drawTextCentered(ctx, `YOU FOUND ${G.stats.found}. ${copies(G).length} STILL WALK AMONG THEM.`, VW / 2, 33, '#a8b4b0');
+    drawTextCentered(ctx, 'THE ONES UNDER THE LAKE STAY THERE.', VW / 2, 40, '#8a9490');
     if (G.t > 2) drawTextCentered(ctx, '[ENTER] TRY AGAIN', VW / 2, 92, '#8a9490');
   } else {
     drawTextCentered(ctx, 'STILLWATER', VW / 2, 13, '#c8d4d0', 2);
     drawTextCentered(ctx, 'YOU WERE THE FIRST ONE.', VW / 2, 26, '#a8b4b0');
     drawTextCentered(ctx, 'THEY KNEW. THEY WERE TOO KIND TO SAY.', VW / 2, 33, '#a8b4b0');
+    drawTextCentered(ctx, "THAT'S WHY IT NEVER TOOK YOU.", VW / 2, 40, '#8a9490');
     if (G.t > 3) drawTextCentered(ctx, '[ENTER] AGAIN', VW / 2, 92, '#8a9490');
   }
 }

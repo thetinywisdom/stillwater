@@ -19,7 +19,12 @@ Opening `index.html` straight from disk won't work, because browsers block ES mo
 
 1. **Dusk.** Walk the street and greet each neighbour. The first time you greet someone, your notebook records their coat colour, height, where they stand, which window they light and whether they pace.
 2. **Night.** You're locked inside, watching through your window. Hold Up to wipe the fogged glass and see what comes out of the lake, but if it catches you watching, it will come and knock. Don't open the door, or you'll lose your notes for the morning.
-3. **Morning.** One neighbour (or more, if you missed one) is a copy. Compare everyone to your notebook and ring the bell on the ones that are wrong. You get one ring per copy. A wrong ring takes away a real neighbour, and every copy you miss takes another neighbour the next night.
+3. **Morning.** One neighbour (or more, if you missed one) is a copy. Compare everyone to your notebook and ring the bell on the ones that are wrong. You get one ring per copy. Every copy you miss takes another neighbour the next night.
+   - Neighbours blame each other. Real people point out something true about a copy, or vouch for someone real. One scared real neighbour guesses at random ("I just know it"). Copies lie about something you can check, or cover for each other. Arguments break out in the street, and you hear them when you're close. Everything you hear goes on the last notebook page, "Who said what".
+   - If you wait too long, the town rings the bell itself, for whoever got blamed most.
+   - A wrong ring sends a real neighbour walking into the lake for good, and whoever lived nearest won't talk to you that day.
+   - When the bell is quiet, people react, and one real neighbour has heard where it goes tonight (copies tell you the wrong house). Go home, or the day passes by itself.
+4. **The lake.** The real person behind a copy is held under the lake, alive. Catch the copy and they walk back out at the next dusk and tell you what they saw down there. Anyone still under after the fifth night stays there.
 
 ## Controls
 
@@ -52,6 +57,7 @@ There are three: **Clear morning**, **Hollow town**, and a secret one.
 | `src/world.js` | The street of tiny-characters houses (windows found and lit per neighbour), old lamps, lake and fog |
 | `lib/tiny-characters/` | Brian's tiny-characters library, unchanged. To update it, copy its `src/` over this folder |
 | `src/notebook.js` | The notebook pages |
+| `src/talk.js` | What the neighbours say: accusations, arguments, rumours, reactions, daily lines, lake clues |
 | `src/audio.js` | Generated Web Audio sound (drone, drips, knocks, bell, and voice blips as speech types out: a triangle blip on every second letter or digit, at the speaker's `voice` in Hz, ±6% each time) |
 | `src/font.js` | A 3x5 pixel font |
 | `src/rng.js` | Seeded random numbers |

@@ -182,7 +182,7 @@ export function updateNeighbour(n, c) {
 export function drawNeighbour(ctx, n, camX, t, talking = false) {
   const o = observed(n);
   drawCharacter(ctx, {
-    ...o.look, x: n.x - camX, y: FOOT, facing: n.facing,
+    ...o.look, x: n.x - camX, y: FOOT + (n.yOff || 0), facing: n.facing,
     walking: n.moving && !n.tells.has('glide'), talking,
   }, n.walkT + (talking ? t : 0));
 }

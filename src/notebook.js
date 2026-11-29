@@ -45,6 +45,7 @@ function paper(ctx) {
 export function drawNotebook(ctx, G, page) {
   paper(ctx);
   if (page === 8) drawOwnPage(ctx, G);
+  else if (page === 9) drawTalkPage(ctx, G);
   else drawPage(ctx, G, page);
   ctx.restore();
 }
@@ -60,7 +61,7 @@ function drawPage(ctx, G, page) {
   const ns = G.neighbours.slice().sort((a, b) => a.home - b.home);
   const n = ns[page];
   const e = G.notebook[n.id];
-  drawText(ctx, `< ${page + 1}/8 >`, 112, 11, FAINT);
+  drawText(ctx, `< ${page + 1}/9 >`, 112, 11, FAINT);
   drawText(ctx, `NO.${n.home}`, 34, 11, FAINT);
   if (G.notebookLost) {
     drawText(ctx, n.name, 34, 25, INK);
@@ -88,8 +89,9 @@ function drawPage(ctx, G, page) {
     drawText(ctx, `${e.h}`, fx + 4, foot - e.h - 7, INK);
     if (G.fakeNote === n.id) wetNote(ctx, `THAT'S NOT ${e.name}.`, 34, 64, G.time);
   }
-  if (n.state === 'gone') stamp(ctx, 'TAKEN AWAY', RED);
-  if (n.state === 'found') stamp(ctx, 'LAKE WATER', WEIRD);
+  if (n.state === 'gone') stamp(ctx, 'IN THE LAKE', RED);
+  else if (n.state === 'found') stamp(ctx, 'UNDER LAKE', WEIRD);
+  else if (n.back && n.state === 'real') stamp(ctx, 'CAME BACK', WEIRD);
   drawText(ctx, '[LEFT/RIGHT] PAGE  [N] CLOSE', 18, 95 - 7, FAINT);
 }
 
@@ -123,6 +125,28 @@ function wetNote(ctx, s, x, y, t) {
     ctx.fillStyle = 'rgba(42,74,90,0.8)';
     ctx.fillRect(x + dx, y + 6 + l, 1, 1);
   });
+}
+
+// The last page: everything you've heard them say about each other today.
+function drawTalkPage(ctx, G) {
+  drawText(ctx, '< 9/9 >', 112, 11, FAINT);
+  drawText(ctx, 'WHO SAID WHAT', 34, 17, INK, 2);
+  const today = G.heard.filter((h) => h.night === G.night);
+  const name = (id) => G.neighbours[id].name;
+  if (!today.length) {
+    drawText(ctx, 'NOTHING YET TODAY.', 34, 33, FAINT);
+    drawText(ctx, 'TALK TO THEM IN THE', 34, 49, FAINT);
+    drawText(ctx, 'MORNING. LISTEN WHEN', 34, 57, FAINT);
+    drawText(ctx, 'THEY ARGUE.', 34, 65, FAINT);
+  }
+  today.slice(-6).forEach((h, i) => {
+    const y = 33 + i * 8;
+    const gone = !['real', 'copy'].includes(G.neighbours[h.to].state);
+    if (h.kind === 'vouch') drawText(ctx, `${name(h.from)} SAYS ${name(h.to)} IS FINE`, 34, y, gone ? FAINT : '#3a5a32');
+    else drawText(ctx, `${name(h.from)} > ${name(h.to)}: ${h.tag}`, 34, y, gone ? FAINT : h.tag === 'GUT FEELING' ? FAINT : RED);
+  });
+  drawText(ctx, 'COPIES LIE. SCARED PEOPLE GUESS.', 18, 95 - 15, FAINT);
+  drawText(ctx, '[LEFT/RIGHT] PAGE  [N] CLOSE', 18, 95 - 7, FAINT);
 }
 
 function stamp(ctx, s, col) {
