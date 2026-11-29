@@ -87,8 +87,16 @@ function makeSprite(type, seed) {
       break;
     }
   }
-  // a window is a pane group that isn't at the very bottom (door glass)
-  const wins = comps.filter((cp) => cp.bottom < h - 3);
+  // a window is a pane group that isn't at the very bottom (door glass), and is big enough
+  // to be one: the little lamps by the doors and the glass over them don't count
+  // glass set into a door has the door's own colour below it all the way down to the step
+  const at = (x, y) => hex((Math.max(0, Math.min(c.height - 1, y)) * c.width + Math.max(0, Math.min(c.width - 1, x))) * 4);
+  const inDoor = (cp) => [cp.l - 1, cp.r + 1].some((x) => {
+    const col = at(x, (cp.top + cp.bottom) >> 1);
+    for (let y = cp.top; y < h - 2; y++) if (at(x, y) !== col) return false;
+    return true;
+  });
+  const wins = comps.filter((cp) => cp.bottom < h - 3 && cp.px.length >= 12 && cp.r - cp.l >= 3 && cp.bottom - cp.top >= 3 && !inDoor(cp));
   for (const cp of wins) for (const [x, y] of cp.px) {
     const k = (y * c.width + x) * 4;
     d[k] = 0x3e; d[k + 1] = 0x4a; d[k + 2] = 0x58;
@@ -109,7 +117,8 @@ export function buildStreet(rng) {
       const s = buildingSize({ type, seed, scale: 1.5 });
       if (s.h > 86 || s.w > 66) continue;
       sp = makeSprite(type, seed);
-      if (sp.wins.length >= 2) break;
+      // it needs a clear left window and a clear right window
+      if (sp.wins.length >= 2 && sp.wins[sp.wins.length - 1].cx - sp.wins[0].cx >= 8) break;
       sp = null;
     }
     if (!sp) sp = makeSprite('house', 2);
@@ -210,7 +219,29 @@ export function drawLampPosts(ctx, camX) {
 
 // The cold, sad light over everything, then the dark, then what glows.
 // tint: multiply colour for the mood.
-export function drawLights(ctx, camX, dark, windows, lampOn, flick = 1, tint = 'rgb(150,152,172)') {
+// part: 'all', 'windows' (mood, dark and lit windows) or 'lamps' (just the lamp glow).
+export function drawLights(ctx, camX, dark, windows, lampOn, flick = 1, tint = 'rgb(150,152,172)', part = 'all') {
+  if (part !== 'lamps') drawWindowLights(ctx, camX, dark, windows, tint);
+  if (part !== 'windows') drawLampGlow(ctx, camX, dark, lampOn, flick);
+}
+
+// Mood and dark over a layer, keeping its transparent parts transparent.
+export function shadeLayer(layer, mask, dark, tint) {
+  const g = layer.getContext('2d');
+  const m = mask.getContext('2d');
+  m.clearRect(0, 0, mask.width, mask.height);
+  m.drawImage(layer, 0, 0);
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = tint;
+  g.fillRect(0, 0, layer.width, layer.height);
+  g.globalCompositeOperation = 'source-over';
+  if (dark > 0) { g.fillStyle = `rgba(2,3,10,${dark})`; g.fillRect(0, 0, layer.width, layer.height); }
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(mask, 0, 0);
+  g.globalCompositeOperation = 'source-over';
+}
+
+function drawWindowLights(ctx, camX, dark, windows, tint) {
   ctx.globalCompositeOperation = 'multiply';
   ctx.fillStyle = tint;
   ctx.fillRect(0, 0, VW, VH);
@@ -237,6 +268,9 @@ export function drawLights(ctx, camX, dark, windows, lampOn, flick = 1, tint = '
       }
     }
   }
+}
+
+function drawLampGlow(ctx, camX, dark, lampOn, flick) {
   for (const lx of LAMPS) {
     const x = lx - camX;
     if (x < -40 || x > VW + 40) continue;
@@ -286,3 +320,6 @@ export function drawFog(ctx, banks, camX, t, density, color = '150,160,172') {
   ctx.fillStyle = `rgba(${color},${0.10 * density})`;
   ctx.fillRect(0, 74, VW, VH - 74);
 }
+
+// For testing: each house's window boxes.
+export const streetWindows = () => STREET.map((H) => ({ type: H.type, seed: H.seed, wins: H.wins.map((w) => [w.r - w.l + 1, w.bottom - w.top + 1, w.px.length, w.top]) }));

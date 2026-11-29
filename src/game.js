@@ -3,7 +3,7 @@ import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
 import {
   VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, buildStreet,
-  drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, makeFog, drawFog,
+  drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
 } from './world.js';
 import {
   makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPlayer, drawThing, PLAYER_LOOK, PLAYER_VOICE,
@@ -17,7 +17,7 @@ import { TELL_TALK, makeMorningTalk, retort, SQUABBLES, duskLine, lakeClue, rumo
 export const NIGHTS = 5;
 const DUSK_LEN = 80; // the first dusk; later ones are shorter
 const DUSK_LATER = 60;
-const TOWN_RINGS_AT = 75; // seconds of morning before the town rings the bell itself
+const TOWN_RINGS_AT = 90; // seconds of morning before the town rings the bell itself
 const QUIET_LEN = 45; // after the last ring, the day passes on its own
 const NIGHT_LEN = 32;
 const PLAYER_SPEED = 34;
@@ -221,6 +221,7 @@ function startMorning(G) {
     `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
     G.notebookLost ? 'YOUR NOTEBOOK IS SOAKED THROUGH.' : 'CHECK THEM AGAINST YOUR NOTEBOOK.',
     'LISTEN. THEY WILL BLAME EACH OTHER.',
+    'TAKE TOO LONG AND THE TOWN RINGS IT.',
     ...(G.night === 1 ? ['HEIGHT, COAT, SPOT, WINDOW, WALK...', 'A COPY ALWAYS GETS SOMETHING WRONG.'] : []),
     '', '[B] RING A BELL  [N] NOTEBOOK',
   ]);
@@ -873,6 +874,10 @@ function drawStreetScene(ctx, G, o) {
     if (p.kind === 'puddle') { ctx.fillStyle = 'rgba(70,110,125,0.8)'; ctx.fillRect(Math.round(p.x - camX) - 5, FOOT - 1, 11, 1); }
     if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - camX) - 2, FOOT - 1, 2, 1); }
   }
+  // people go on their own layer so lit windows behind them never shine through them
+  const ctx0 = ctx;
+  ctx = layerCtx();
+  ctx.clearRect(0, 0, VW, VH);
   // people, sorted so nearer ones overlap correctly
   let youDrawn = o.drawPlayer === false;
   for (const n of living(G).concat(G.neighbours.filter((m) => m.sink))) {
@@ -896,8 +901,22 @@ function drawStreetScene(ctx, G, o) {
   }
   for (const n of G.neighbours) if (n.sink) drawGrab(ctx, G, n, camX);
   drawLake(ctx, camX, G.time, o.light);
-  drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1, o.mood);
+  ctx = ctx0;
+  drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1, o.mood, 'windows');
+  shadeLayer(LAYER.people, LAYER.mask, o.dark, o.mood);
+  ctx.drawImage(LAYER.people, 0, 0);
+  drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1, o.mood, 'lamps');
   drawFog(ctx, G.fog, camX, G.time, o.fog);
+}
+
+const LAYER = {};
+function layerCtx() {
+  if (!LAYER.people) {
+    for (const k of ['people', 'mask']) { LAYER[k] = document.createElement('canvas'); LAYER[k].width = VW; LAYER[k].height = VH; }
+  }
+  const g = LAYER.people.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  return g;
 }
 
 export function draw(ctx, G) {
@@ -989,6 +1008,12 @@ function drawHud(ctx, G) {
     drawText(ctx, `MORNING ${G.night}`, 2, 2, '#d0c8a8');
     const s = `RINGS ${G.rings}`;
     drawText(ctx, s, VW - 12 - textWidth(s), 2, '#d0c8a8');
+    // the town's patience, once it starts running out
+    const left = Math.ceil(G.townAt - G.t);
+    if (!G.quiet && G.rings > 0 && left <= 30 && left >= 0) {
+      const ts = `TOWN RINGS IN ${left}`;
+      drawText(ctx, ts, VW - 20 - textWidth(s) - textWidth(ts), 2, Math.floor(G.time * 2) % 2 && left <= 10 ? '#f07050' : '#e0a070');
+    }
     // a little bell
     ctx.fillStyle = G.rings ? '#e8c860' : '#555';
     ctx.fillRect(VW - 8, 3, 4, 3);
