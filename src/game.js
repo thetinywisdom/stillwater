@@ -761,7 +761,7 @@ function updateNight(G, dt, I) {
     if (!O.creep && O.t > DOOR.open) { O.creep = true; sfx.creep(DOOR.creep - DOOR.open); }
     if (!O.drip && O.t > 1.6) { O.drip = true; sfx.drip(0.8); later(G, 0.7, () => sfx.drip(0.5)); }
     if (!O.boo && O.t > DOOR.hush) { O.boo = true; sfx.scare(); }
-    if (O.t > DOOR.end) { S.opened = null; S.knock = null; S.p = Math.max(S.p, 0.82); setDrone(0.9); }
+    if (O.t > DOOR.end) { S.opened = null; S.knock = null; S.knockAt = null; S.p = Math.max(S.p, 0.82); setDrone(0.9); }
     return;
   }
   if (S.scare && S.scare.t !== undefined) {
