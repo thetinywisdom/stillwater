@@ -185,7 +185,7 @@ export function drawSky(ctx, light, tint = 'dusk') {
 export function drawHills(ctx, camX, light) {
   ctx.fillStyle = mix([4, 6, 10], [40, 36, 48], light);
   for (let x = 0; x < VW; x++) {
-    const wx = x + camX * 0.4;
+    const wx = x + Math.round(camX * 0.4); // whole pixels, or the ridge's spikes flicker in and out
     const h = 5 + Math.round(Math.sin(wx * 0.07) * 2 + Math.sin(wx * 0.23) * 1.5 + ((wx * 7) % 3 === 0 ? 2 : 0));
     ctx.fillRect(x, 44 - h, 1, h + 4);
   }
@@ -197,7 +197,8 @@ export function drawHouses(ctx, camX, light, windows, gone) {
   ctx.fillStyle = mix([4, 5, 8], [30, 34, 36], Math.max(0.3, light));
   ctx.fillRect(0, 70, VW, 24);
   ctx.fillStyle = mix([3, 4, 6], [24, 28, 30], Math.max(0.3, light));
-  for (let x = -(Math.round(camX * 0.9) % 7); x < VW; x += 7) ctx.fillRect(x, 66 + ((x + 700) % 3), 5, 6);
+  const hc = Math.round(camX * 0.9);
+  for (let x = -(hc % 7); x < VW; x += 7) ctx.fillRect(x, 66 + (((x + hc) / 7) % 3), 5, 6); // shape tied to the world, not the screen
   ctx.fillStyle = mix([6, 6, 8], [40, 36, 34], Math.max(0.3, light));
   for (let x = -(Math.round(camX) % 6); x < VW; x += 6) ctx.fillRect(x, 82, 1, 12);
   ctx.fillRect(0, 84, VW, 1);
