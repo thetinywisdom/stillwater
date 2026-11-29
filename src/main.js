@@ -42,9 +42,9 @@ function fit() {
   const box = canvas.parentElement;
   const w = box === document.body ? innerWidth : box.clientWidth;
   const h = box === document.body ? innerHeight : box.clientHeight || innerHeight;
-  const s = Math.max(1, Math.floor(Math.min(w / 160, h / 100)));
-  canvas.style.width = `${160 * s}px`;
-  canvas.style.height = `${100 * s}px`;
+  const s = Math.max(1, Math.floor(Math.min(w / canvas.width, h / canvas.height)));
+  canvas.style.width = `${canvas.width * s}px`;
+  canvas.style.height = `${canvas.height * s}px`;
 }
 addEventListener('resize', fit);
 if (window.ResizeObserver) new ResizeObserver(fit).observe(canvas.parentElement);

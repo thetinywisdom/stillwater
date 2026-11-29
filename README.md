@@ -2,7 +2,7 @@
 
 A tiny pixel horror game. Stillwater is a fog-bound lakeside town of 8 neighbours. Each night something walks up out of the lake and takes one of them, and by morning it's wearing them. You have 5 nights to find every copy before the town is hollow.
 
-Plain ES modules and a 160x100 canvas. No build step and no dependencies.
+The houses, lamps and people are Brian's [tiny-characters](https://github.com/thetinywisdom/tiny-characters), copied into `lib/tiny-characters/` (from commit f3b33cc). Plain ES modules on a 192x120 canvas, with no build step.
 
 ## Play
 
@@ -47,9 +47,10 @@ There are three: **Clear morning**, **Hollow town**, and a secret one.
 | --- | --- |
 | `src/main.js` | Canvas, input and the loop |
 | `src/game.js` | Phases (title, dusk, night, morning, endings) and drawing |
-| `src/people.js` | Tiny people (5 wide, ~15 tall, no eyes) and neighbour behaviour |
+| `src/people.js` | The neighbours (tiny-characters people) and how they move |
 | `src/copies.js` | Which tells a copy gets on each night |
-| `src/world.js` | Street, houses, lamps, lake and fog |
+| `src/world.js` | The street of tiny-characters houses (windows found and lit per neighbour), old lamps, lake and fog |
+| `lib/tiny-characters/` | Brian's tiny-characters library, unchanged. To update it, copy its `src/` over this folder |
 | `src/notebook.js` | The notebook pages |
 | `src/audio.js` | Generated Web Audio sound (drone, drips, knocks, bell) |
 | `src/font.js` | A 3x5 pixel font |

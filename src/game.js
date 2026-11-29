@@ -2,12 +2,13 @@
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
 import {
-  VW, VH, WORLD_W, FOOT, HOUSES, doorX, houseX,
+  VW, VH, WORLD_W, FOOT, LAKE_Y, HOUSES, doorX, houseX, buildStreet,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, makeFog, drawFog,
 } from './world.js';
 import {
-  makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPerson, drawThing, PLAYER_COLOR, rgb,
+  makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPlayer, drawThing, PLAYER_LOOK,
 } from './people.js';
+import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
 import { record, drawNotebook } from './notebook.js';
 import { sfx, setDrone } from './audio.js';
@@ -17,7 +18,8 @@ const DUSK_LEN = 80;
 const NIGHT_LEN = 32;
 const PLAYER_SPEED = 34;
 const NEAR = 9;
-const PLAYER_SKIN = '#e0be9e';
+// the night window
+const WX = 30, WY = 14, WW = VW - 60, WH = VH - 22;
 
 // ---------------------------------------------------------------- setup
 
@@ -32,6 +34,7 @@ function newRun(G, seed) {
   G.seed = seed;
   G.rng = makeRng(seed);
   G.night = 1;
+  buildStreet(G.rng);
   G.neighbours = makeNeighbours(G.rng);
   G.notebook = {};
   G.fog = makeFog(G.rng);
@@ -113,12 +116,12 @@ function startNight(G) {
   const count = Math.min(pool.length, 1 + (G.night >= 2 ? copies(G).length : 0));
   const victims = pool.slice(0, count);
   const v = victims[0];
-  const camX = 20;
-  let targetX = 175;
-  let riseX = 112;
-  if (v && doorX(v.home) - camX > 36 && doorX(v.home) - camX < 130) {
-    targetX = doorX(v.home) - 2;
-    riseX = targetX + (rng.chance(0.5) ? 22 : -22);
+  const camX = Math.max(0, houseX(1) - WX - 6);
+  let targetX = camX + WX + WW + 24;
+  let riseX = camX + WX + Math.round(WW * 0.7);
+  if (v && doorX(v.home) - camX > WX + 8 && doorX(v.home) - camX < WX + WW - 8) {
+    targetX = doorX(v.home);
+    riseX = targetX + (rng.chance(0.5) ? 24 : -24);
   }
   G.ns = {
     victims, camX, targetX, riseX, p: 0, fogAmt: 0.3, wipeSeen: 0, noticed: false, freeze: 0,
@@ -252,7 +255,7 @@ function nearest(G) {
   return best;
 }
 
-const atHome = (G) => Math.abs(G.player.x + 2 - doorX(0)) < 7;
+const atHome = (G) => Math.abs(G.player.x - doorX(0)) < 9;
 
 function updateWorld(G, dt, I) {
   const P = G.player;
@@ -470,7 +473,7 @@ function figure(S) {
   if (p < 0.3) {
     const k = (p - 0.15) / 0.15;
     x = S.riseX;
-    foot = 104 - (104 - FOOT) * k;
+    foot = VH + 20 - (VH + 20 - FOOT) * k;
     rising = true;
   } else if (p < 0.62) {
     const k = (p - 0.3) / 0.32;
@@ -478,7 +481,7 @@ function figure(S) {
     foot = FOOT;
   } else return null;
   const sx = x - S.camX;
-  const visible = sx > 26 && sx < 132;
+  const visible = sx > WX - 2 && sx < WX + WW + 2;
   return { x, foot, rising, visible, facing: S.targetX >= S.riseX ? 1 : -1, walkK: p };
 }
 
@@ -531,8 +534,8 @@ function drawStreetScene(ctx, G, o) {
   drawLampPosts(ctx, camX, o.light);
   // puddles + footprints
   for (const p of G.parts) {
-    if (p.kind === 'puddle') { ctx.fillStyle = 'rgba(70,110,125,0.8)'; ctx.fillRect(Math.round(p.x - camX) - 2, FOOT - 1, 9, 1); }
-    if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - camX), FOOT - 1, 2, 1); }
+    if (p.kind === 'puddle') { ctx.fillStyle = 'rgba(70,110,125,0.8)'; ctx.fillRect(Math.round(p.x - camX) - 5, FOOT - 1, 11, 1); }
+    if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - camX) - 2, FOOT - 1, 2, 1); }
   }
   // people, sorted so nearer ones overlap correctly
   for (const n of living(G)) {
@@ -541,22 +544,20 @@ function drawStreetScene(ctx, G, o) {
       const o2 = observed(n);
       const h = Math.max(1, Math.round(o2.h * (1 - k)));
       ctx.fillStyle = `rgba(70,110,125,${1 - k * 0.3})`;
-      ctx.fillRect(Math.round(n.x - camX), FOOT - h, 5, h);
-      ctx.fillRect(Math.round(n.x - camX) - Math.round(k * 4), FOOT - 1, 5 + Math.round(k * 8), 1);
+      ctx.fillRect(Math.round(n.x - camX) - 2, FOOT - h, 5, h);
+      ctx.fillRect(Math.round(n.x - camX) - 2 - Math.round(k * 4), FOOT - 1, 5 + Math.round(k * 8), 1);
       continue;
     }
-    drawNeighbour(ctx, n, camX, G.time);
+    const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until);
+    drawNeighbour(ctx, n, camX, G.time, talking);
   }
-  if (o.drawPlayer !== false) {
-    const P = G.player;
-    const step = P.moving ? Math.floor(P.walkT * 7) % 2 : 0;
-    drawPerson(ctx, P.x - camX, FOOT + 2, P.h, PLAYER_COLOR, PLAYER_SKIN, step, P.facing); // a step nearer the camera, so you never hide anyone
-  }
+  // you stand a step nearer the camera, so you never hide anyone
+  if (o.drawPlayer !== false) drawPlayer(ctx, G.player, camX, G.time);
   for (const p of G.parts) {
-    if (p.kind === 'drip') { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(p.x - camX), Math.round(p.y), 1, 1); }
+    if (p.kind === 'drip') { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(p.x - camX) - 2, Math.round(p.y), 1, 1); }
   }
   drawLake(ctx, camX, G.time, o.light);
-  drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1);
+  drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1, o.mood);
   drawFog(ctx, G.fog, camX, G.time, o.fog);
 }
 
@@ -569,11 +570,11 @@ export function draw(ctx, G) {
     const p = Math.min(1, G.t / DUSK_LEN);
     let o;
     if (G.mode === 'dusk') {
-      o = { light: 1 - p * 0.8, tint: 'dusk', dark: p * 0.55, lamp: p > 0.35 ? 1 : 0, fog: 0.5 + p * 0.6 + G.night * 0.1, windows: windowsFor(G, p, 'dusk') };
+      o = { mood: `rgb(${Math.round(205 - p * 85)},${Math.round(178 - p * 68)},${Math.round(196 - p * 56)})`, light: 1 - p * 0.8, tint: 'dusk', dark: p * 0.5, lamp: p > 0.35 ? 1 : 0, fog: 0.5 + p * 0.6 + G.night * 0.1, windows: windowsFor(G, p, 'dusk') };
     } else {
       const fail = G.lampFail !== null && G.t > G.lampFail;
       const flick = fail ? (G.t - G.lampFail < 1.5 ? (Math.sin(G.time * 40) > 0 ? 1 : 0) : 0) : 1;
-      o = { light: fail ? 0.45 : 0.65, tint: 'morning', dark: fail ? 0.32 : 0.12, lamp: 1, flick, fog: 0.6 + G.night * 0.18, windows: windowsFor(G, 1, 'morning') };
+      o = { mood: fail ? 'rgb(120,126,146)' : 'rgb(160,166,182)', light: fail ? 0.45 : 0.65, tint: 'morning', dark: fail ? 0.32 : 0.12, lamp: 1, flick, fog: 0.6 + G.night * 0.18, windows: windowsFor(G, 1, 'morning') };
     }
     drawStreetScene(ctx, G, o);
     drawBubbles(ctx, G);
@@ -636,12 +637,12 @@ function drawBubbles(ctx, G) {
     const lines = wrap(b.text, 20);
     const w = Math.max(...lines.map((l) => textWidth(l))) + 4;
     const bh = lines.length * 6 + 3;
-    let bx = Math.round(x - G.camX + 2 - w / 2);
+    let bx = Math.round(x - G.camX - w / 2);
     bx = Math.max(1, Math.min(VW - w - 1, bx));
     const by = FOOT - h - 4 - bh;
     ctx.fillStyle = '#e8e4d8';
     ctx.fillRect(bx, by, w, bh);
-    ctx.fillRect(Math.round(x - G.camX + 2), by + bh, 1, 2);
+    ctx.fillRect(Math.round(x - G.camX), by + bh, 1, 2);
     lines.forEach((l, i) => drawText(ctx, l, bx + 2, by + 2 + i * 6, '#24202a'));
   }
 }
@@ -667,10 +668,10 @@ function drawNight(ctx, G) {
   ctx.fillStyle = '#16110f';
   for (let y = 0; y < VH; y += 6) ctx.fillRect(0, y, VW, 1);
   if (S.opened) return drawDoorway(ctx, G);
-  // outside, rendered into the same canvas but clipped to the window
+  // outside, clipped to the window
   ctx.save();
   ctx.beginPath();
-  ctx.rect(26, 14, 108, 70);
+  ctx.rect(WX, WY, WW, WH);
   ctx.clip();
   const camX = S.camX;
   const savedCam = G.camX;
@@ -687,62 +688,67 @@ function drawNight(ctx, G) {
   drawHills(ctx, camX, 0.1);
   drawHouses(ctx, camX, 0.1, w, goneHouses(G));
   drawStreet(ctx, camX, 0.1);
-  drawLampPosts(ctx, camX, 0.1);
+  drawLampPosts(ctx, camX);
   drawLake(ctx, camX, G.time, 0.15);
-  drawLights(ctx, camX, 0.5, w, S.p < 0.85 ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1);
+  drawLights(ctx, camX, 0.62, w, S.p < 0.85 ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1, 'rgb(110,115,150)');
   drawFog(ctx, G.fog, camX, G.time * 1.5, 0.9 + G.night * 0.15, '64,72,86');
   const fig = figure(S);
   if (fig) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, 0, VW, 89);
-    ctx.globalAlpha = 0.92;
+    ctx.rect(0, 0, VW, LAKE_Y);
     ctx.clip();
-    if (S.noticed && S.freeze > 0) drawPerson(ctx, fig.x - camX, fig.foot, 17, '#020304', '#c8d4d0', 0, 1, { hair: '#c8d4d0', leg: '#020304' });
-    else drawThing(ctx, fig.x - camX, fig.foot, 17, fig.facing);
+    if (S.noticed && S.freeze > 0) {
+      // it turns to look at your window: front on, pale face
+      drawThing(ctx, fig.x - camX, fig.foot, 18, 0);
+      ctx.fillStyle = '#c8d4d0';
+      ctx.fillRect(Math.round(fig.x - camX) - 1, fig.foot - 18, 3, 4);
+    } else drawThing(ctx, fig.x - camX, fig.foot, 18, fig.facing);
     ctx.restore();
   }
   // condensation on the glass
   ctx.fillStyle = `rgba(96,104,116,${S.fogAmt * 0.7})`;
-  ctx.fillRect(26, 14, 108, 70);
+  ctx.fillRect(WX, WY, WW, WH);
   ctx.fillStyle = `rgba(170,180,190,${S.fogAmt * 0.35})`;
-  for (let i = 0; i < 40; i++) ctx.fillRect(26 + ((i * 53) % 108), 14 + ((i * 29) % 70), 1, 1);
+  for (let i = 0; i < 60; i++) ctx.fillRect(WX + ((i * 53) % WW), WY + ((i * 29) % WH), 1, 1);
   G.camX = savedCam;
   ctx.restore();
-  // night 5: you at your own window
+  // night 5: you, at your own window
   if (S.scare) {
     const k = S.scare.t;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(26, 14, 108, 70);
+    ctx.rect(WX, WY, WW, WH);
     ctx.clip();
-    ctx.translate(70, 100);
-    ctx.scale(4, 4);
-    drawPerson(ctx, -2.5, 0, 16, [22, 30, 56], '#8a8a90', 0, -1, { alpha: Math.min(1, k * 6), hair: '#8a8a90', leg: '#0c0c14' });
+    ctx.translate(Math.round(VW / 2) - 10, VH + 6);
+    ctx.scale(5, 5);
+    ctx.globalAlpha = Math.min(1, k * 6);
+    drawCharacter(ctx, { ...PLAYER_LOOK, body: '#141a30', skin: '#7a7c86', hair: '#20242c', legs: '#0c0c14', size: 'tall', x: 0, y: 0, facing: 'down' }, 0);
     ctx.fillStyle = '#6ea0b4';
-    ctx.fillRect(1, -10 + ((k * 12) % 6), 0.25, 0.5);
+    ctx.fillRect(2, -10 + ((k * 12) % 6), 0.2, 0.6);
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
   // frame
+  const midX = WX + Math.round(WW / 2), midY = WY + Math.round(WH / 2);
   ctx.fillStyle = '#3a2c22';
-  ctx.fillRect(24, 12, 112, 2);
-  ctx.fillRect(24, 84, 112, 3);
-  ctx.fillRect(24, 12, 2, 74);
-  ctx.fillRect(134, 12, 2, 74);
-  ctx.fillRect(79, 14, 2, 70);
-  ctx.fillRect(26, 47, 108, 2);
-  ctx.fillStyle = '#4a3a2c';
-  ctx.fillRect(22, 86, 116, 2);
+  ctx.fillRect(WX - 2, WY - 2, WW + 4, 2);
+  ctx.fillRect(WX - 2, WY + WH, WW + 4, 3);
+  ctx.fillRect(WX - 2, WY - 2, 2, WH + 4);
+  ctx.fillRect(WX + WW, WY - 2, 2, WH + 4);
+  ctx.fillRect(midX - 1, WY, 2, WH);
+  ctx.fillRect(WX, midY - 1, WW, 2);
   // the door, at right
+  const DX = VW - 20;
   ctx.fillStyle = '#20160f';
-  ctx.fillRect(142, 30, 16, 70);
+  ctx.fillRect(DX, 34, 18, VH - 34);
   ctx.fillStyle = '#7a6a40';
-  ctx.fillRect(144, 64, 1, 2);
+  ctx.fillRect(DX + 2, 74, 1, 2);
   if (S.knock && S.knock.t > 1.4) {
     const shake = (S.knock.t % 1.8 < 0.9 && Math.floor(S.knock.t * 12) % 2) ? 1 : 0;
     ctx.fillStyle = '#2c1e14';
-    ctx.fillRect(142 + shake, 30, 16, 70);
-    drawText(ctx, 'KNOCK', 136 - (shake ? 1 : 0), 22, '#c8b8a0');
+    ctx.fillRect(DX + shake, 34, 18, VH - 34);
+    drawText(ctx, 'KNOCK', DX - 4 - (shake ? 1 : 0), 26, '#c8b8a0');
   }
   // hud
   ctx.fillStyle = '#000';
@@ -760,27 +766,27 @@ function drawNight(ctx, G) {
 
 function drawDoorway(ctx, G) {
   const t = G.ns.opened.t;
+  const cx = Math.round(VW / 2);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, VW, VH);
   ctx.fillStyle = '#2a2420';
-  ctx.fillRect(50, 8, 60, 92);
+  ctx.fillRect(cx - 32, 8, 64, VH - 8);
   ctx.fillStyle = '#05070a';
-  ctx.fillRect(54, 12, 52, 88);
-  // fog in the doorway
+  ctx.fillRect(cx - 28, 12, 56, VH - 12);
   ctx.fillStyle = 'rgba(120,130,140,0.25)';
-  ctx.fillRect(54, 60, 52, 40);
+  ctx.fillRect(cx - 28, 70, 56, VH - 70);
   if (t > 0.25) {
     ctx.save();
-    ctx.translate(80, 100);
+    ctx.translate(cx, VH + 4);
     ctx.scale(5, 5);
-    drawThing(ctx, -2.5, 0, 17, 1);
+    drawThing(ctx, 0, 0, 22, 1);
     ctx.restore();
   }
   if (t > 0.9) {
     ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    ctx.fillRect(0, 40, VW, 16);
-    drawTextCentered(ctx, 'IT REACHES PAST YOU. YOUR NOTEBOOK', VW / 2, 42, '#c0b0a0');
-    drawTextCentered(ctx, 'IS SOAKED. THE DOOR SLAMS.', VW / 2, 49, '#c0b0a0');
+    ctx.fillRect(0, 48, VW, 16);
+    drawTextCentered(ctx, 'IT REACHES PAST YOU. YOUR NOTEBOOK', VW / 2, 50, '#c0b0a0');
+    drawTextCentered(ctx, 'IS SOAKED. THE DOOR SLAMS.', VW / 2, 57, '#c0b0a0');
   }
 }
 
@@ -788,11 +794,11 @@ function drawEnding(ctx, G) {
   let o;
   if (G.ending === 'clear') {
     const k = Math.min(1, G.t / 6);
-    o = { light: 0.7 + k * 0.3, tint: 'morning', dark: 0, lamp: 0, fog: 1.2 * (1 - k), windows: windowsFor(G, 1, 'ending') };
+    o = { mood: `rgb(${Math.round(170 + k * 70)},${Math.round(175 + k * 65)},${Math.round(190 + k * 50)})`, light: 0.7 + k * 0.3, tint: 'morning', dark: 0, lamp: 0, fog: 1.2 * (1 - k), windows: windowsFor(G, 1, 'ending') };
   } else if (G.ending === 'hollow') {
-    o = { light: 0.25, tint: 'dusk', dark: 0.5, lamp: 0, fog: 2.4, windows: windowsFor(G, 1, 'ending') };
+    o = { mood: 'rgb(100,108,136)', light: 0.25, tint: 'dusk', dark: 0.5, lamp: 0, fog: 2.4, windows: windowsFor(G, 1, 'ending') };
   } else {
-    o = { light: 0.3, tint: 'dusk', dark: 0.45, lamp: 1, fog: 1.8, windows: windowsFor(G, 1, 'ending') };
+    o = { mood: 'rgb(110,118,150)', light: 0.3, tint: 'dusk', dark: 0.45, lamp: 1, fog: 1.8, windows: windowsFor(G, 1, 'ending') };
   }
   drawStreetScene(ctx, G, o);
   if (G.ending === 'secret') {
@@ -822,8 +828,8 @@ function drawEnding(ctx, G) {
 }
 
 function drawTitle(ctx, G) {
-  G.camX = 130 + Math.sin(G.time * 0.05) * 60;
-  const o = { light: 0.35, tint: 'dusk', dark: 0.4, lamp: 1, fog: 1.6, windows: windowsFor(G, 1, 'morning') };
+  G.camX = Math.round((WORLD_W - VW) / 2 + Math.sin(G.time * 0.05) * ((WORLD_W - VW) / 2 - 10));
+  const o = { mood: 'rgb(130,120,150)', light: 0.35, tint: 'dusk', dark: 0.4, lamp: 1, fog: 1.6, windows: windowsFor(G, 1, 'morning') };
   drawStreetScene(ctx, G, { ...o, drawPlayer: false });
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
   ctx.fillRect(0, 14, VW, 48);
@@ -844,5 +850,6 @@ export function debug(G) {
     morning: () => { if (!G.ns) startNight(G); startMorning(G); },
     ending: (k) => startEnding(G, k),
     setNight: (n) => { G.night = n; },
+    home: () => { G.player.x = doorX(0); },
   };
 }

@@ -1,21 +1,104 @@
-// The street: houses, lamps, lake, sky and fog.
+// The street: Brian's tiny-characters houses and old lamps, the lake, sky and fog.
 import { drawText } from './font.js';
+import { drawBuilding, buildingSize } from '../lib/tiny-characters/tinyBuildings.js';
+import { drawProp, propLights } from '../lib/tiny-characters/tinyStreet.js';
 
-export const VW = 160;
-export const VH = 100;
-export const HOUSE_GAP = 42;
-export const HOUSE_W = 30;
+export const VW = 192;
+export const VH = 120;
 export const HOUSES = 9; // 0 is yours, 1..8 are the neighbours
-export const WORLD_W = 10 + HOUSES * HOUSE_GAP + 8;
-export const FOOT = 86; // y where feet touch the street
+export const GROUND = 94; // where the houses stand
+export const FOOT = 104; // where feet touch the street
+export const LAKE_Y = 109;
+const GAP = 6;
 
-export const houseX = (i) => 10 + i * HOUSE_GAP;
-export const doorX = (i) => houseX(i) + 15;
-export const LAMPS = [houseX(2) - 6, houseX(6) - 6];
+const HOUSE_TYPES = ['house', 'tudorCottage', 'scandinavianHouse', 'frenchCountryHouse', 'dutchCanalHouse', 'house', 'scandinavianHouse'];
+const PANES = new Set(['#5f7487', '#e4d6bc', '#f0dca0', '#9fb6cc', '#7f9ab4', '#c8dceb', '#f2dcae']);
+const DARK_PANE = '#3e4a58';
+export const LIT_PANE = '#f0d890';
+
+// Filled in by buildStreet() for each run.
+export let WORLD_W = 600;
+export let LAMPS = [];
 export const LAMP_NAMES = ['BY THE OLD LAMP', 'BY THE NEW LAMP'];
+let STREET = [];
+export const houseX = (i) => STREET[i].x;
+export const houseW = (i) => STREET[i].w;
+export const doorX = (i) => STREET[i].x + Math.round(STREET[i].w / 2);
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const mix = (c1, c2, t) => `rgb(${c1.map((v, i) => Math.round(lerp(v, c2[i], t))).join(',')})`;
+
+// Draw one house to its own canvas, find its windows, and paint them all dark so only
+// the ones we light are lit.
+function makeSprite(type, seed) {
+  const { w, h } = buildingSize({ type, seed, scale: 1.5 });
+  const c = document.createElement('canvas');
+  c.width = w + 4;
+  c.height = h + 2;
+  const g = c.getContext('2d');
+  drawBuilding(g, { type, seed, x: Math.round(c.width / 2), y: h + 1, scale: 1.5 });
+  const img = g.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  const hex = (i) => '#' + [d[i], d[i + 1], d[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+  const seen = new Uint8Array(c.width * c.height);
+  const comps = [];
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    const k = y * c.width + x;
+    if (seen[k] || d[k * 4 + 3] < 200 || !PANES.has(hex(k * 4))) continue;
+    const px = [];
+    const stack = [k];
+    seen[k] = 1;
+    while (stack.length) {
+      const q = stack.pop();
+      const qx = q % c.width, qy = (q / c.width) | 0;
+      px.push([qx, qy]);
+      for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = qx + ax, ny = qy + ay;
+        if (nx < 0 || ny < 0 || nx >= c.width || ny >= c.height) continue;
+        const nk = ny * c.width + nx;
+        if (seen[nk] || d[nk * 4 + 3] < 200 || !PANES.has(hex(nk * 4))) continue;
+        seen[nk] = 1;
+        stack.push(nk);
+      }
+    }
+    if (px.length < 4) continue;
+    const xs = px.map((p) => p[0]), ys = px.map((p) => p[1]);
+    comps.push({ px, cx: (Math.min(...xs) + Math.max(...xs)) / 2, top: Math.min(...ys), bottom: Math.max(...ys) });
+  }
+  // a window is a pane cluster that isn't at the very bottom (door glass)
+  const wins = comps.filter((cp) => cp.bottom < h - 3);
+  for (const cp of wins) for (const [x, y] of cp.px) {
+    const k = (y * c.width + x) * 4;
+    d[k] = 0x3e; d[k + 1] = 0x4a; d[k + 2] = 0x58;
+  }
+  g.putImageData(img, 0, 0);
+  wins.sort((a, b) => a.cx - b.cx);
+  return { canvas: c, w, h, wins };
+}
+
+export function buildStreet(rng) {
+  STREET = [];
+  let x = 6;
+  for (let i = 0; i < HOUSES; i++) {
+    let sp = null, type, seed;
+    for (let tries = 0; tries < 40; tries++) {
+      type = i === 0 ? 'house' : rng.pick(HOUSE_TYPES);
+      seed = rng.int(1, 40);
+      const s = buildingSize({ type, seed, scale: 1.5 });
+      if (s.h > 86 || s.w > 66) continue;
+      sp = makeSprite(type, seed);
+      if (sp.wins.length >= 2) break;
+      sp = null;
+    }
+    if (!sp) sp = makeSprite('house', 2);
+    const L = sp.wins[0];
+    const R = sp.wins[sp.wins.length - 1];
+    STREET.push({ type, seed, x, w: sp.w + 4, h: sp.h, sprite: sp.canvas, wins: sp.wins, L, R });
+    x += sp.w + 4 + GAP;
+  }
+  WORLD_W = x + 4;
+  LAMPS = [Math.round(houseX(2) - GAP / 2), Math.round(houseX(6) - GAP / 2)];
+}
 
 // light: 1 = evening sky, 0 = dead of night. tint 'dusk' | 'morning'.
 export function drawSky(ctx, light, tint = 'dusk') {
@@ -23,144 +106,143 @@ export function drawSky(ctx, light, tint = 'dusk') {
   const nightC = [8, 10, 20];
   ctx.fillStyle = mix(nightC, day, light);
   ctx.fillRect(0, 0, VW, VH);
-  // a lower band, a little warmer at dusk
   const band = tint === 'morning' ? [150, 150, 150] : [140, 90, 90];
   ctx.fillStyle = mix(nightC, band, light * 0.7);
-  ctx.fillRect(0, 22, VW, 10);
+  ctx.fillRect(0, 26, VW, 14);
 }
 
-// Far trees on the hill, with a little parallax.
 export function drawHills(ctx, camX, light) {
   ctx.fillStyle = mix([4, 6, 10], [40, 36, 48], light);
   for (let x = 0; x < VW; x++) {
     const wx = x + camX * 0.4;
-    const h = 4 + Math.round(Math.sin(wx * 0.07) * 2 + Math.sin(wx * 0.23) * 1.5 + ((wx * 7) % 3 === 0 ? 2 : 0));
-    ctx.fillRect(x, 32 - h, 1, h + 4);
+    const h = 5 + Math.round(Math.sin(wx * 0.07) * 2 + Math.sin(wx * 0.23) * 1.5 + ((wx * 7) % 3 === 0 ? 2 : 0));
+    ctx.fillRect(x, 44 - h, 1, h + 4);
   }
 }
 
-// windows: array per house of {L, R} booleans (lit). gone: set of house idx (boarded).
+// gone: set of house indexes whose people are gone (boarded up).
 export function drawHouses(ctx, camX, light, windows, gone) {
-  // back gardens: a dark hedge line and fence posts behind the houses
+  // back gardens: a hedge line and a fence behind the houses, seen in the gaps
   ctx.fillStyle = mix([4, 5, 8], [30, 34, 36], Math.max(0.3, light));
-  ctx.fillRect(0, 50, VW, 24);
+  ctx.fillRect(0, 70, VW, 24);
   ctx.fillStyle = mix([3, 4, 6], [24, 28, 30], Math.max(0.3, light));
-  for (let x = -(Math.round(camX * 0.9) % 7); x < VW; x += 7) ctx.fillRect(x, 46 + ((x + 700) % 3), 5, 6);
+  for (let x = -(Math.round(camX * 0.9) % 7); x < VW; x += 7) ctx.fillRect(x, 66 + ((x + 700) % 3), 5, 6);
   ctx.fillStyle = mix([6, 6, 8], [40, 36, 34], Math.max(0.3, light));
-  for (let x = -(Math.round(camX) % 6); x < VW; x += 6) ctx.fillRect(x, 62, 1, 12);
-  ctx.fillRect(0, 64, VW, 1);
-  ctx.fillRect(0, 69, VW, 1);
+  for (let x = -(Math.round(camX) % 6); x < VW; x += 6) ctx.fillRect(x, 82, 1, 12);
+  ctx.fillRect(0, 84, VW, 1);
+  ctx.fillRect(0, 89, VW, 1);
   for (let i = 0; i < HOUSES; i++) {
-    const x = houseX(i) - camX;
-    if (x > VW || x + HOUSE_W < -4) continue;
-    const wall = i === 0 ? [58, 50, 44] : [[46, 42, 52], [42, 48, 54], [52, 44, 42]][i % 3];
-    ctx.fillStyle = mix([10, 10, 14], wall, Math.max(0.35, light));
-    ctx.fillRect(x, 36, HOUSE_W, 38);
-    ctx.fillStyle = mix([6, 6, 9], [30, 28, 34], Math.max(0.35, light));
-    for (let r = 0; r < 12; r++) ctx.fillRect(x - 2 + r * 1.4, 36 - r, HOUSE_W + 4 - r * 2.8, 1);
-    // windows (unlit look); lit ones are drawn later in drawLights so they glow through the dark
-    for (const [k, wx] of [['L', x + 5], ['R', x + 19]]) {
-      ctx.fillStyle = '#1c1a1a';
-      ctx.fillRect(wx, 44, 6, 6);
-      if (gone.has(i)) {
-        ctx.fillStyle = '#3a2e24';
-        ctx.fillRect(wx - 1, 46, 8, 1);
-        ctx.fillRect(wx - 1, 48, 8, 1);
+    const H = STREET[i];
+    const x = H.x - camX;
+    if (x > VW || x + H.w < -4) continue;
+    ctx.drawImage(H.sprite, Math.round(x), GROUND - H.sprite.height + 1);
+    const top = GROUND - H.sprite.height + 1;
+    if (gone.has(i)) {
+      ctx.fillStyle = '#5a4630';
+      for (const wdw of H.wins) {
+        const xs = wdw.px.map((p) => p[0]);
+        const l = Math.min(...xs) - 1, r = Math.max(...xs) + 1;
+        for (let y = wdw.top; y <= wdw.bottom; y += 2) ctx.fillRect(Math.round(x) + l, top + y, r - l + 1, 1);
       }
     }
-    // door + number
-    ctx.fillStyle = mix([6, 5, 5], [36, 26, 22], Math.max(0.35, light));
-    ctx.fillRect(x + 12, 60, 7, 14);
-    ctx.fillStyle = '#8a7a50';
-    ctx.fillRect(x + 17, 67, 1, 1);
-    drawText(ctx, i === 0 ? 'U' : String(i), x + 14, 54, i === 0 ? '#a08860' : '#706858');
+    // house number on a little plate by the path
+    const px = Math.round(x) + 2;
+    ctx.fillStyle = '#d8d0b8';
+    ctx.fillRect(px, GROUND - 9, 5, 7);
+    drawText(ctx, i === 0 ? 'U' : String(i), px + 1, GROUND - 8, '#2f3236');
   }
 }
 
 export function drawStreet(ctx, camX, light) {
   ctx.fillStyle = mix([8, 8, 10], [44, 46, 48], Math.max(0.25, light));
-  ctx.fillRect(0, 74, VW, 14);
+  ctx.fillRect(0, GROUND, VW, LAKE_Y - GROUND);
+  ctx.fillStyle = mix([12, 12, 14], [58, 58, 60], Math.max(0.25, light));
+  ctx.fillRect(0, GROUND, VW, 2); // the pavement edge
   ctx.fillStyle = mix([6, 6, 8], [36, 38, 40], Math.max(0.25, light));
-  for (let x = -((camX * 1) % 9); x < VW; x += 9) ctx.fillRect(Math.round(x), 80, 4, 1);
-  // kerb
+  for (let x = -(camX % 9); x < VW; x += 9) ctx.fillRect(Math.round(x), 100, 4, 1);
   ctx.fillStyle = mix([4, 4, 6], [28, 28, 30], Math.max(0.25, light));
-  ctx.fillRect(0, 87, VW, 1);
+  ctx.fillRect(0, LAKE_Y - 1, VW, 1);
 }
 
 export function drawLake(ctx, camX, t, light) {
   ctx.fillStyle = mix([2, 6, 10], [30, 44, 56], light * 0.8);
-  ctx.fillRect(0, 88, VW, 12);
+  ctx.fillRect(0, LAKE_Y, VW, VH - LAKE_Y);
   ctx.fillStyle = mix([12, 24, 32], [70, 90, 110], light * 0.8);
-  for (let k = 0; k < 40; k++) {
+  for (let k = 0; k < 50; k++) {
     const wx = (k * 37 + Math.floor(t * 6) * (k % 3 ? 1 : -1)) % (WORLD_W + 40);
     const x = wx - camX;
     if (x < 0 || x > VW) continue;
-    ctx.fillRect(Math.round(x), 90 + (k * 7) % 9, 2 + (k % 3), 1);
+    ctx.fillRect(Math.round(x), LAKE_Y + 2 + (k * 7) % (VH - LAKE_Y - 3), 2 + (k % 3), 1);
   }
 }
 
-export function drawLampPosts(ctx, camX, light) {
+const lampProp = (lx) => ({ type: 'oldLamp', x: lx, y: GROUND + 1, scale: 1.5 });
+
+export function drawLampPosts(ctx, camX) {
   for (const lx of LAMPS) {
     const x = lx - camX;
     if (x < -10 || x > VW + 10) continue;
-    ctx.fillStyle = mix([10, 10, 12], [60, 60, 64], Math.max(0.3, light));
-    ctx.fillRect(x, 40, 1, 34);
-    ctx.fillRect(x - 3, 38, 7, 2);
+    drawProp(ctx, lampProp(Math.round(x)));
   }
 }
 
-// Darkness overlay, then glowing things on top.
-export function drawLights(ctx, camX, dark, windows, lampOn, flick = 1) {
+// The cold, sad light over everything, then the dark, then what glows.
+// tint: multiply colour for the mood.
+export function drawLights(ctx, camX, dark, windows, lampOn, flick = 1, tint = 'rgb(150,152,172)') {
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, VW, VH);
+  ctx.globalCompositeOperation = 'source-over';
   if (dark > 0) {
     ctx.fillStyle = `rgba(2,3,10,${dark})`;
     ctx.fillRect(0, 0, VW, VH);
   }
   for (let i = 0; i < HOUSES; i++) {
-    const x = houseX(i) - camX;
-    if (x > VW || x + HOUSE_W < -4) continue;
-    for (const [k, wx] of [['L', x + 5], ['R', x + 19]]) {
-      if (!windows[i] || !windows[i][k]) continue;
-      ctx.fillStyle = '#d8b060';
-      ctx.fillRect(wx, 44, 6, 6);
-      ctx.fillStyle = '#a07838';
-      ctx.fillRect(wx, 47, 6, 1);
-      ctx.fillRect(wx + 3, 44, 1, 6);
+    const H = STREET[i];
+    const x = Math.round(H.x - camX);
+    if (x > VW || x + H.w < -4 || !windows[i]) continue;
+    const top = GROUND - H.sprite.height + 1;
+    for (const k of ['L', 'R']) {
+      if (!windows[i][k]) continue;
+      const wdw = H[k];
+      ctx.fillStyle = LIT_PANE;
+      for (const [px, py] of wdw.px) ctx.fillRect(x + px, top + py, 1, 1);
       if (dark > 0.2) {
-        ctx.fillStyle = `rgba(220,170,80,${0.08 * dark})`;
-        ctx.fillRect(wx - 3, 41, 12, 12);
+        const xs = wdw.px.map((p) => p[0]);
+        const l = Math.min(...xs), r = Math.max(...xs);
+        ctx.fillStyle = `rgba(230,180,90,${0.10 * dark})`;
+        ctx.fillRect(x + l - 3, top + wdw.top - 3, r - l + 7, wdw.bottom - wdw.top + 7);
       }
     }
   }
   for (const lx of LAMPS) {
     const x = lx - camX;
     if (x < -40 || x > VW + 40) continue;
+    const L = propLights(lampProp(Math.round(x)))[0];
+    if (!L) continue;
     if (lampOn * flick > 0.5) {
-      ctx.fillStyle = '#f4e0a0';
-      ctx.fillRect(x - 2, 39, 5, 2);
+      ctx.fillStyle = '#ffe8a8';
+      ctx.fillRect(Math.round(L.x) - 1, Math.round(L.y) - 1, 3, 3);
       ctx.fillStyle = `rgba(250,210,130,${0.10 + 0.12 * dark})`;
       ctx.beginPath();
-      ctx.moveTo(x - 2, 41);
-      ctx.lineTo(x + 3, 41);
-      ctx.lineTo(x + 16, 87);
-      ctx.lineTo(x - 15, 87);
+      ctx.moveTo(L.x - 2, L.y + 1);
+      ctx.lineTo(L.x + 3, L.y + 1);
+      ctx.lineTo(L.x + 18, FOOT + 1);
+      ctx.lineTo(L.x - 17, FOOT + 1);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = `rgba(250,210,130,${0.08 + 0.1 * dark})`;
       ctx.beginPath();
-      ctx.ellipse(x + 0.5, 86, 18, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(L.x + 0.5, FOOT, 20, 3, 0, 0, Math.PI * 2);
       ctx.fill();
-    } else {
-      ctx.fillStyle = '#3a3830';
-      ctx.fillRect(x - 2, 39, 5, 2);
     }
   }
 }
 
-// Drifting fog banks, in world space.
 export function makeFog(rng) {
   const banks = [];
-  for (let i = 0; i < 18; i++) {
-    banks.push({ x: rng.next() * (WORLD_W + 120) - 60, y: 52 + rng.next() * 40, w: 40 + rng.next() * 60, h: 5 + rng.next() * 6, v: 2 + rng.next() * 4 });
+  for (let i = 0; i < 26; i++) {
+    banks.push({ x: rng.next() * 1200 - 60, y: 70 + rng.next() * 46, w: 40 + rng.next() * 60, h: 5 + rng.next() * 6, v: 2 + rng.next() * 4 });
   }
   return banks;
 }
@@ -179,7 +261,6 @@ export function drawFog(ctx, banks, camX, t, density, color = '150,160,172') {
       ctx.fill();
     }
   }
-  // edges of the street are always thicker
   ctx.fillStyle = `rgba(${color},${0.10 * density})`;
-  ctx.fillRect(0, 56, VW, 44);
+  ctx.fillRect(0, 74, VW, VH - 74);
 }
