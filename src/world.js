@@ -2,6 +2,7 @@
 import { drawText } from './font.js';
 import { drawBuilding, buildingSize } from '../lib/tiny-characters/tinyBuildings.js';
 import { drawProp, propLights } from '../lib/tiny-characters/tinyStreet.js';
+import { drawTree } from '../lib/tiny-characters/tinyNature.js';
 
 export const VW = 192;
 export const VH = 120;
@@ -9,7 +10,7 @@ export const HOUSES = 9; // 0 is yours, 1..8 are the neighbours
 export const GROUND = 94; // where the houses stand
 export const FOOT = 104; // where feet touch the street
 export const LAKE_Y = 109;
-const GAP = 6;
+const GAP = 18; // room for a bare tree between each pair of houses
 
 const HOUSE_TYPES = ['house', 'tudorCottage', 'scandinavianHouse', 'frenchCountryHouse', 'dutchCanalHouse', 'house', 'scandinavianHouse'];
 const PANES = new Set(['#7791a9', '#7f9488', '#5f7487', '#e4d6bc', '#f0dca0', '#9fb6cc', '#7f9ab4', '#c8dceb', '#f2dcae']);
@@ -26,6 +27,45 @@ export const houseW = (i) => STREET[i].w;
 export const doorX = (i) => STREET[i].x + Math.round(STREET[i].w / 2);
 
 const lerp = (a, b, t) => a + (b - a) * t;
+
+// Brian's trees: a pine wood on the hill behind the town, bare trees between the houses.
+// Each is drawn once, then darkened for distance and for how late it is.
+const TREE_CACHE = new Map();
+function treeSprite(type, seed, haze, light) {
+  const lv = Math.round(Math.max(0, Math.min(1, light)) * 8) / 8;
+  const key = `${type}|${seed}|${haze}|${lv}`;
+  if (TREE_CACHE.has(key)) return TREE_CACHE.get(key);
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  drawTree(g, { type, x: 32, y: 63, seed, scale: 1.5 });
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = `rgba(${haze},${Math.min(0.92, 0.35 + (1 - lv) * 0.55)})`;
+  g.fillRect(0, 0, 64, 64);
+  TREE_CACHE.set(key, c);
+  return c;
+}
+const hash = (i) => { const x = Math.sin(i * 91.7 + 3.1) * 43758.5; return x - Math.floor(x); };
+const PINES = ['cedar', 'fir', 'cedar', 'fir', 'cypress'];
+
+function drawPineWood(ctx, camX, light) {
+  const step = 10, cx = camX * 0.7; // further away, so it slides by slower
+  const first = Math.floor((cx - 40) / step);
+  for (let i = first; i < first + Math.ceil((VW + 80) / step); i++) {
+    const s = treeSprite(PINES[Math.floor(hash(i) * PINES.length)], 1 + (i & 7), '36,46,54', light * 0.75);
+    ctx.drawImage(s, Math.round(i * step + hash(i * 3) * 5 - cx - 32), 74 - 63 + Math.round(hash(i * 7) * 4));
+  }
+}
+
+function drawGapTrees(ctx, camX, light) {
+  for (let h = 1; h < HOUSES; h++) {
+    const gx = STREET[h].x - GAP / 2;
+    if (LAMPS.some((lx) => Math.abs(lx - gx) < 6)) continue; // that gap has a lamp in it
+    const x = gx - camX;
+    if (x < -40 || x > VW + 40) continue;
+    ctx.drawImage(treeSprite('bare', h * 3 + 1, '8,8,12', light), Math.round(x - 32), GROUND + 1 - 63);
+  }
+}
 const mix = (c1, c2, t) => `rgb(${c1.map((v, i) => Math.round(lerp(v, c2[i], t))).join(',')})`;
 
 // Draw one house to its own canvas, find its windows, and paint them all dark so only
@@ -162,6 +202,7 @@ export function drawHouses(ctx, camX, light, windows, gone) {
   for (let x = -(Math.round(camX) % 6); x < VW; x += 6) ctx.fillRect(x, 82, 1, 12);
   ctx.fillRect(0, 84, VW, 1);
   ctx.fillRect(0, 89, VW, 1);
+  drawPineWood(ctx, camX, light);
   for (let i = 0; i < HOUSES; i++) {
     const H = STREET[i];
     const x = H.x - camX;
@@ -182,6 +223,7 @@ export function drawHouses(ctx, camX, light, windows, gone) {
     ctx.fillRect(px, GROUND - 9, 5, 7);
     drawText(ctx, i === 0 ? 'U' : String(i), px + 1, GROUND - 8, '#2f3236');
   }
+  drawGapTrees(ctx, camX, light);
 }
 
 export function drawStreet(ctx, camX, light) {
