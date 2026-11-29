@@ -1,9 +1,10 @@
 // The neighbours of Stillwater, drawn as Brian's tiny-characters people (about 5 x 15, no eyes).
 import { doorX, LAMPS, LAMP_NAMES, FOOT, WORLD_W } from './world.js';
-import { drawCharacter, randomCharacter, shade, SKIN_COLORS } from '../lib/tiny-characters/tinyCharacters.js';
+import { drawCharacter, randomCharacter, shade, isOld, SKIN_COLORS } from '../lib/tiny-characters/tinyCharacters.js';
 
 // eight coats that are easy to tell apart (the player wears navy)
 const COATS = ['#3f7fd6', '#d46a8e', '#5f8f5a', '#f2c230', '#7a6aa8', '#e8402f', '#9e6c60', '#f2f2ee'];
+export const PLAYER_VOICE = 440;
 export const PLAYER_LOOK = { body: '#262b3a', hair: '#3a2a22', skin: SKIN_COLORS[1], legs: '#2f3236', hairStyle: 'short' };
 
 const NAMES = ['MARA', 'OTTO', 'JUNE', 'ABEL', 'NELL', 'RUTH', 'SILAS', 'IDA', 'HUGO', 'EDIE', 'CAL', 'FERN'];
@@ -65,10 +66,15 @@ export function makeNeighbours(rng) {
         spotName = LAMP_NAMES[li];
       }
     }
+    // a voice for their speech blips: older and taller is lower, shorter is higher
+    let voice = isOld(look) ? 330 + rng.next() * 50 : 400 + rng.next() * 260;
+    if (look.size === 'tall') voice -= 50;
+    if (look.size === 'short') voice += 50;
     list.push({
       id: i,
       name: names[i],
       look,
+      voice: Math.round(voice),
       color: look.body,
       home,
       window: rng.chance(0.5) ? 'L' : 'R',

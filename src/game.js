@@ -6,12 +6,12 @@ import {
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, makeFog, drawFog,
 } from './world.js';
 import {
-  makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPlayer, drawThing, PLAYER_LOOK,
+  makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPlayer, drawThing, PLAYER_LOOK, PLAYER_VOICE,
 } from './people.js';
 import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
 import { record, drawNotebook } from './notebook.js';
-import { sfx, setDrone } from './audio.js';
+import { sfx, setDrone, blip } from './audio.js';
 
 export const NIGHTS = 5;
 const DUSK_LEN = 80;
@@ -70,9 +70,22 @@ function showCard(G, title, lines, opts = {}) {
 
 function toast(G, text, dur = 2.6) { G.toast = { text, until: G.time + dur }; }
 
+// Speech types out a letter at a time; dur is how long it stays once typed.
+const TYPE_CPS = 28;
 function say(G, who, text, delay = 0, dur = 2.6) {
   G.bubbles = G.bubbles.filter((b) => b.who !== who);
-  G.bubbles.push({ who, text, from: G.time + delay, until: G.time + delay + dur });
+  const voice = who === 'player' ? PLAYER_VOICE : G.neighbours[who].voice || 520;
+  G.bubbles.push({ who, text, voice, shown: 0, from: G.time + delay, until: G.time + delay + text.length / TYPE_CPS + dur });
+}
+
+// Reveal speech and blip: letters and digits only, every second one.
+function typeBubbles(G) {
+  for (const b of G.bubbles) {
+    if (G.time < b.from || b.shown >= b.text.length) continue;
+    const n = Math.min(b.text.length, Math.floor((G.time - b.from) * TYPE_CPS) + 1);
+    for (let i = b.shown; i < n; i++) if (/[a-z0-9]/i.test(b.text[i]) && i % 2) blip(b.voice);
+    b.shown = n;
+  }
 }
 
 function resetPositions(G) {
@@ -189,6 +202,7 @@ function startEnding(G, kind) {
 export function update(G, dt, I) {
   G.time += dt;
   for (const p of G.pending.slice()) if (G.time >= p.at) { G.pending.splice(G.pending.indexOf(p), 1); p.fn(); }
+  typeBubbles(G);
 
   if (I.pressed.has('h') && !G.card && G.mode !== 'ending') {
     showCard(G, 'HOW TO PLAY', [
@@ -659,7 +673,12 @@ function drawBubbles(ctx, G) {
     ctx.fillStyle = '#e8e4d8';
     ctx.fillRect(bx, by, w, bh);
     ctx.fillRect(Math.round(x - G.camX), by + bh, 1, 2);
-    lines.forEach((l, i) => drawText(ctx, l, bx + 2, by + 2 + i * 6, '#24202a'));
+    // only what's been typed so far (the box is sized for the whole line, so it doesn't jump)
+    let left = b.shown;
+    lines.forEach((l, i) => {
+      if (left > 0) drawText(ctx, l.slice(0, left), bx + 2, by + 2 + i * 6, '#24202a');
+      left -= l.length + 1;
+    });
   }
 }
 

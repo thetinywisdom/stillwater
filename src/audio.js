@@ -7,9 +7,11 @@ let muted = false;
 
 export function initAudio() {
   if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  ac = new AC();
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ac = new AC();
+  } catch (_) { ac = null; return; } // no audio: the game still works, silently
   master = ac.createGain();
   master.gain.value = 0.8;
   master.connect(ac.destination);
@@ -52,6 +54,25 @@ export function initAudio() {
 export function setMuted(m) {
   muted = m;
   if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, ac.currentTime, 0.05);
+  dispatchEvent(new CustomEvent('stillwater-sound', { detail: { on: !m } }));
+}
+
+// A voice blip, like the talking sounds in cozy games: one short triangle note
+// at the speaker's voice (Hz), with a little random pitch each time.
+export function blip(freq) {
+  if (muted || !ac) return;
+  if (ac.state === 'suspended') ac.resume();
+  if (ac.state !== 'running') return;
+  const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime;
+  o.type = 'triangle';
+  o.frequency.value = freq * (0.94 + Math.random() * 0.12);
+  v.gain.setValueAtTime(0.0001, t);
+  v.gain.exponentialRampToValueAtTime(0.05, t + 0.008);
+  v.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+  o.connect(v);
+  v.connect(master);
+  o.start(t);
+  o.stop(t + 0.07);
 }
 export const isMuted = () => muted;
 

@@ -31,7 +31,7 @@ Opening `index.html` straight from disk won't work, because browsers block ES mo
 | N | Notebook (Left/Right to flip pages) |
 | Up (night) | Wipe the glass |
 | Space (night) | Hold to wait faster |
-| M | Sound on/off |
+| M | Sound on/off (or the Sound button) |
 
 ## Tells
 
@@ -52,7 +52,7 @@ There are three: **Clear morning**, **Hollow town**, and a secret one.
 | `src/world.js` | The street of tiny-characters houses (windows found and lit per neighbour), old lamps, lake and fog |
 | `lib/tiny-characters/` | Brian's tiny-characters library, unchanged. To update it, copy its `src/` over this folder |
 | `src/notebook.js` | The notebook pages |
-| `src/audio.js` | Generated Web Audio sound (drone, drips, knocks, bell) |
+| `src/audio.js` | Generated Web Audio sound (drone, drips, knocks, bell, and voice blips as speech types out: a triangle blip on every second letter or digit, at the speaker's `voice` in Hz, ±6% each time) |
 | `src/font.js` | A 3x5 pixel font |
 | `src/rng.js` | Seeded random numbers |
 

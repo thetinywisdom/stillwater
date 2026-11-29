@@ -16,11 +16,28 @@ const KEYMAP = {
 const input = { down: new Set(), pressed: new Set() };
 let audioStarted = false;
 
+// Sound starts on the first tap or key press (browsers block it before that).
+function startAudio() {
+  if (audioStarted) return;
+  audioStarted = true;
+  initAudio();
+  setDrone(0.4);
+}
+addEventListener('pointerdown', startAudio, { once: true });
+addEventListener('keydown', startAudio, { once: true });
+
+// The Sound on / Sound off button, if the page has one (M does the same).
+const soundBtn = document.getElementById('sound');
+if (soundBtn) {
+  soundBtn.addEventListener('click', () => { startAudio(); setMuted(!isMuted()); });
+  addEventListener('stillwater-sound', (e) => { soundBtn.textContent = e.detail.on ? 'Sound on' : 'Sound off'; soundBtn.setAttribute('aria-pressed', String(e.detail.on)); });
+}
+
 addEventListener('keydown', (ev) => {
   const k = KEYMAP[ev.key];
   if (!k) return;
   ev.preventDefault();
-  if (!audioStarted) { audioStarted = true; initAudio(); setDrone(0.4); }
+  startAudio();
   if (!ev.repeat) input.pressed.add(k);
   input.down.add(k);
   if (k === 'm' && !ev.repeat) setMuted(!isMuted());
@@ -50,7 +67,8 @@ addEventListener('resize', fit);
 if (window.ResizeObserver) new ResizeObserver(fit).observe(canvas.parentElement);
 // some browsers only allow sound after a click or tap
 addEventListener('pointerdown', () => {
-  if (!audioStarted) { audioStarted = true; initAudio(); setDrone(0.4); } else initAudio();
+  startAudio();
+  initAudio(); // resumes a suspended context
 });
 fit();
 
