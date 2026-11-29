@@ -1,6 +1,6 @@
 // Buttons for phones, drawn in the game's own pixels: the notebook and map top-left, sound and
 // help top-right, and one or two buttons bottom-right for whatever you can do right now.
-// They only show when G.touch is set (a touch screen). Each button presses a key for you.
+// They work with a tap or a mouse click. Each button presses a key for you.
 import { drawText, textWidth } from './font.js';
 import { setMuted, isMuted } from './audio.js';
 

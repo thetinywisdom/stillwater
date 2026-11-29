@@ -268,7 +268,7 @@ function touchInput(G, I) {
   let c = I.click && { x: I.click.x / 2, y: I.click.y / 2 };
   const h = I.hold && { x: I.hold.x / 2, y: I.hold.y / 2 };
   // the pixel buttons come first: a tap on one is not a tap on the street
-  const list = G.touch ? (G.tb || touchButtons(G)) : [];
+  const list = G.tb || touchButtons(G); // clickable with a mouse too
   const tb = hitButton(list, c);
   if (tb) {
     if (!tb.hold) { pressButton(G, tb); if (tb.key !== 'sound') pressed.add(tb.key); }
@@ -1065,7 +1065,7 @@ export function draw(ctx, G) {
     drawGuide(ctx, G);
   }
   if (G.card) drawCard(ctx, G);
-  if (G.touch) drawTouchButtons(ctx, G, (G.tb = touchButtons(G)), G.tbHeld);
+  drawTouchButtons(ctx, G, (G.tb = touchButtons(G)), G.tbHeld);
 }
 
 // ---------------------------------------------------------------- the guided first morning
@@ -1169,8 +1169,8 @@ function drawHud(ctx, G) {
   }
   if (hint) {
     const w = textWidth(hint) + 6;
-    // on a phone the bottom-right corner holds the action button, so the hint sits left
-    const cx = G.touch ? Math.min(VW / 2, 3 + w / 2) : VW / 2;
+    // the bottom-right corner holds the action button, so the hint sits left
+    const cx = Math.min(VW / 2, 3 + w / 2);
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
     ctx.fillRect(Math.round(cx - w / 2), VH - 9, w, 9);
     drawTextCentered(ctx, hint, cx, VH - 7, G.confirm ? '#f0d070' : '#d8d8d8');
@@ -1368,7 +1368,7 @@ function drawNight(ctx, G) {
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   else if (S.noticed && S.freeze > 0) hint = 'IT SEES YOU.';
   const w2 = textWidth(hint) + 6;
-  const cx = G.touch ? Math.min(VW / 2, 3 + w2 / 2) : VW / 2; // the button is bottom-right
+  const cx = Math.min(VW / 2, 3 + w2 / 2); // the button is bottom-right
   ctx.fillStyle = 'rgba(0,0,0,0.8)';
   ctx.fillRect(Math.round(cx - w2 / 2), VH - 9, w2, 9);
   drawTextCentered(ctx, hint, cx, VH - 7, S.knock ? '#e0a070' : '#9098b0');
