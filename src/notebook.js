@@ -527,7 +527,7 @@ function drawMap(ctx, G) {
   G.nb.hits = hits;
   // you are here: a red dot on the shore road
   const [px, py] = playerOnMap(G);
-  R(g, px - 3, py - 3, 7, 7, '#f3ecd8'); R(g, px - 2, py - 2, 5, 5, RED);
+  R(g, px - 3, py - 3, 7, 7, '#ffffff'); R(g, px - 2, py - 2, 5, 5, '#2f6fd8'); // you are here
   if (G.notebookLost) {
     soakBlots(g);
     const msg = 'SOAKED. THE PHOTOS DRY BY DUSK.';
