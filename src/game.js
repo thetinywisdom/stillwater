@@ -1142,6 +1142,9 @@ function drawCard(ctx, G) {
   lines.forEach((l, i) => drawTextCentered(ctx, l, VW / 2, top + 14 + i * 7, l.startsWith('[') ? '#8a8478' : '#c8c0b0'));
 }
 
+let SIL = null;
+const silCanvas = () => { if (!SIL) { SIL = document.createElement('canvas'); SIL.width = VW; SIL.height = VH; } return SIL; };
+
 function drawNight(ctx, G) {
   const S = G.ns;
   // the room
@@ -1180,12 +1183,17 @@ function drawNight(ctx, G) {
     ctx.beginPath();
     ctx.rect(0, 0, VW, LAKE_Y);
     ctx.clip();
-    if (S.noticed && S.freeze > 0) {
-      // it turns to look at your window: front on, pale face
-      drawThing(ctx, fig.x - camX, fig.foot, 18, 0, G.time, false);
-      ctx.fillStyle = '#c8d4d0';
-      ctx.fillRect(Math.round(fig.x - camX) - 1, fig.foot - 18, 3, 4);
-    } else drawThing(ctx, fig.x - camX, fig.foot, 18, fig.facing, G.time, true);
+    // only ever a silhouette from the window: you never get a good look at it
+    const sil = silCanvas();
+    const sg = sil.getContext('2d');
+    sg.clearRect(0, 0, VW, VH);
+    sg.globalCompositeOperation = 'source-over';
+    if (S.noticed && S.freeze > 0) drawThing(sg, fig.x - camX, fig.foot, 18, 0, G.time, false); // it turns to face your window
+    else drawThing(sg, fig.x - camX, fig.foot, 18, fig.facing, G.time, true);
+    sg.globalCompositeOperation = 'source-in';
+    sg.fillStyle = '#06080b';
+    sg.fillRect(0, 0, VW, VH);
+    ctx.drawImage(sil, 0, 0);
     ctx.restore();
   }
   // condensation on the glass
