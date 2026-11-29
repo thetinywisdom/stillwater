@@ -191,6 +191,43 @@ export const sfx = {
     tone(t, 70, 0.8, 0.8, 'sine', 30);
     for (const f of [440, 466, 622, 659, 880]) tone(t, f, 1.3, 0.12, 'sawtooth', f * 0.7);
   },
+  // someone dragged into the lake: a ragged, rising human scream
+  scream(voice = 500, dur = 1.4) {
+    if (!ac) return;
+    const t = ac.currentTime;
+    const base = voice * 1.5;
+    const o = ac.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(base * 0.8, t);
+    o.frequency.exponentialRampToValueAtTime(base * 1.35, t + 0.25);
+    o.frequency.exponentialRampToValueAtTime(base * 1.1, t + dur * 0.7);
+    o.frequency.exponentialRampToValueAtTime(base * 0.6, t + dur);
+    // a shaking voice
+    const vib = ac.createOscillator();
+    vib.frequency.value = 7.5;
+    const vg = ac.createGain();
+    vg.gain.value = base * 0.06;
+    vib.connect(vg).connect(o.frequency);
+    // mouth shapes: two formants make the saw sound like an "aah"
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.06);
+    g.gain.setValueAtTime(0.16, t + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    for (const [f, q, v] of [[900, 5, 1], [2400, 7, 0.6]]) {
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      const fg = ac.createGain();
+      fg.gain.value = v;
+      o.connect(bp).connect(fg).connect(g);
+    }
+    g.connect(master);
+    o.start(t); vib.start(t);
+    o.stop(t + dur + 0.1); vib.stop(t + dur + 0.1);
+    noise(t, dur * 0.8, 'bandpass', 3000, 0.04, 1.5); // breath
+  },
   rise() {
     if (!ac) return;
     const t = ac.currentTime;

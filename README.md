@@ -22,7 +22,7 @@ Opening `index.html` straight from disk won't work, because browsers block ES mo
 3. **Morning.** One neighbour (or more, if you missed one) is a copy. Compare everyone to your notebook and ring the bell on the ones that are wrong. You get one ring per copy. Every copy you miss takes another neighbour the next night.
    - Neighbours blame each other. Real people point out something true about a copy, or vouch for someone real. One scared real neighbour guesses at random ("I just know it"). Copies lie about something you can check, or cover for each other. Arguments break out in the street, and you hear them when you're close. Everything you hear goes on the last notebook page, "Who said what".
    - If you wait too long, the town rings the bell itself, for whoever got blamed most.
-   - A wrong ring sends a real neighbour walking into the lake for good, and whoever lived nearest won't talk to you that day.
+   - A wrong ring: tentacles come up out of the lake and drag that real neighbour under, screaming for help. They are gone for good, and whoever lived nearest won't talk to you that day.
    - When the bell is quiet, people react, and one real neighbour has heard where it goes tonight (copies tell you the wrong house). Go home, or the day passes by itself.
 4. **The lake.** The real person behind a copy is held under the lake, alive. Catch the copy and they walk back out at the next dusk and tell you what they saw down there. Anyone still under after the fifth night stays there.
 

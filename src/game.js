@@ -26,6 +26,8 @@ const NEAR = 9;
 const WX = 30, WY = 14, WW = VW - 60, WH = VH - 22;
 // opening the door: it swings open, tentacles creep in, a held breath, then it lunges
 const DOOR = { open: 0.6, creep: 3.6, hush: 4.1, lunge: 5.0, end: 6.8 };
+// a wrong ring: tentacles reach up from the lake, then drag them under
+const GRAB = { reach: 1.1, under: 4.2, end: 5.2 };
 
 // ---------------------------------------------------------------- setup
 
@@ -352,6 +354,12 @@ function updateWorld(G, dt, I) {
   const stare = G.time < G.stareUntil;
   stepLake(G, dt);
   updateArgue(G, dt);
+  if (G.recoil) {
+    G.recoil.t += dt;
+    P.x += (G.recoil.to - P.x) * Math.min(1, dt * 8);
+    P.y += (GROUND + 6 - P.y) * Math.min(1, dt * 8);
+    if (G.recoil.t > 0.6) G.recoil = null;
+  }
   const A = G.argue;
   for (const n of living(G)) {
     if (n.dissolve || n.rise) continue;
@@ -429,12 +437,20 @@ function stepLake(G, dt) {
       if (n.dripT <= 0) { n.dripT = 0.25 + G.rng.next() * 0.3; G.parts.push({ kind: 'drip', x: n.x + G.rng.int(0, 4), y: FOOT - 9 + (n.yOff || 0), vy: 8, life: 2 }); }
     }
     if (n.sink) {
-      n.sink.t += dt;
-      n.facing = 'down';
-      n.moving = true;
-      n.walkT += dt;
-      n.yOff = Math.round(Math.max(0, n.sink.t - 0.6) * 6);
-      if (n.yOff > 20) n.sink = null;
+      // tentacles come up out of the lake, grab them and drag them in, screaming
+      const S = n.sink;
+      S.t += dt;
+      if (S.x0 === undefined) S.x0 = n.x;
+      if (S.t < GRAB.reach) { n.facing = 'down'; n.moving = false; }
+      else if (S.t < GRAB.under) {
+        const k = (S.t - GRAB.reach) / (GRAB.under - GRAB.reach);
+        n.yOff = Math.round(k * k * 20);
+        n.x = S.x0 + Math.round(Math.sin(S.t * 19) * 1.5);
+        n.facing = Math.floor(S.t * 6) % 2 ? 'left' : 'right'; // thrashing
+        n.moving = true;
+        n.walkT += dt * 3;
+      } else if (!S.splashed) { S.splashed = true; n.yOff = 30; sfx.splash(); G.parts.push({ kind: 'puddle', x: S.x0, life: 9999 }); }
+      if (S.t > GRAB.end) n.sink = null;
     }
   }
 }
@@ -672,10 +688,17 @@ function ring(G, n, byTown = false) {
       // the old rule: whoever the bell names walks into the lake
       n.state = 'gone';
       n.sink = { t: 0 };
+      // you stumble back from it
+      const away = G.player.x >= n.x ? 1 : -1;
+      G.recoil = { to: n.x + away * 16, t: 0 };
       G.stats.wrong++;
-      G.stareUntil = G.time + 2.2;
+      G.stareUntil = G.time + GRAB.end;
       sfx.sting();
-      toast(G, `${n.name} WAS REAL. ${n.name} WALKS INTO THE LAKE.`, 4.5);
+      sfx.rise();
+      toast(G, `${n.name} WAS REAL. THE LAKE TAKES ${n.name}.`, 5);
+      say(G, n.id, 'WAIT! NO!', 0.3, 0.6);
+      later(G, GRAB.reach, () => { sfx.scream(n.voice); say(G, n.id, 'HELP ME!', 0, 1.1); });
+      later(G, GRAB.reach + 1.6, () => { sfx.scream(n.voice * 1.1, 1.2); say(G, n.id, 'PLEASE! SOMEBODY!', 0, 0.9); });
       // whoever lived nearest won't forgive you today
       const friend = living(G).filter((m) => m.state === 'real').sort((a, b) => Math.abs(a.home - n.home) - Math.abs(b.home - n.home))[0];
       if (friend && !byTown) friend.sulk = true;
@@ -683,8 +706,9 @@ function ring(G, n, byTown = false) {
     // the street reacts, nearest first
     const near = living(G).filter((m) => m !== n && !m.dissolve && Math.abs(m.x - n.x) < 90)
       .sort((a, b) => Math.abs(a.x - n.x) - Math.abs(b.x - n.x)).slice(0, 3);
-    near.forEach((m, i) => say(G, m.id, m.sulk && !wasCopy ? 'YOU DID THIS.' : reaction(G, m, n, wasCopy, G.talk, G.rng), 0.9 + i * 1.1, 2.4));
-    later(G, 2.6, () => {
+    const after = wasCopy ? 0.9 : GRAB.under + 0.4; // let the screaming finish first
+    near.forEach((m, i) => say(G, m.id, m.sulk && !wasCopy ? 'YOU DID THIS.' : reaction(G, m, n, wasCopy, G.talk, G.rng), after + i * 1.1, 2.4));
+    later(G, wasCopy ? 2.6 : GRAB.end, () => {
       G.resolving = false;
       if (G.rings === 0) {
         const c = copies(G).length;
@@ -863,6 +887,7 @@ function drawStreetScene(ctx, G, o) {
   for (const p of G.parts) {
     if (p.kind === 'drip') { ctx.fillStyle = '#6ea0b4'; ctx.fillRect(Math.round(p.x - camX) - 2, Math.round(p.y), 1, 1); }
   }
+  for (const n of G.neighbours) if (n.sink) drawGrab(ctx, G, n, camX);
   drawLake(ctx, camX, G.time, o.light);
   drawLights(ctx, camX, o.dark, o.windows, o.lamp, o.flick ?? 1, o.mood);
   drawFog(ctx, G.fog, camX, G.time, o.fog);
@@ -939,8 +964,9 @@ function drawBubbles(ctx, G) {
     if (b.who === 'player') { x = G.player.x; h = G.player.h; foot = G.player.y; }
     else {
       const n = G.neighbours[b.who];
-      if (!living(G).includes(n)) continue;
+      if (!living(G).includes(n) && !n.sink) continue;
       x = n.x; h = observed(n).h;
+      foot = FOOT + Math.min(6, n.yOff || 0);
     }
     const lines = wrap(b.text, 20);
     const w = Math.max(...lines.map((l) => textWidth(l))) + 4;
@@ -1078,7 +1104,7 @@ function drawNight(ctx, G) {
 }
 
 // One tentacle: a wobbling chain of pixel blobs from a base along a direction, thick to thin.
-function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1) {
+function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1, floor = true, col = ['#0b1210', '#26362f']) {
   const step = 1;
   let x = bx, y = by, a = ang;
   for (let s = 0; s < len; s += step) {
@@ -1086,12 +1112,12 @@ function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1) {
     a = ang + Math.sin(s * 0.09 + t * 2.2 + phase) * 0.5 * wobble * (0.3 + k);
     x += Math.cos(a) * step;
     y += Math.sin(a) * step;
-    const near = y > 92 ? 1 + (y - 92) / 14 : 1; // closer to you on the floor: thicker
+    const near = floor && y > 92 ? 1 + (y - 92) / 14 : 1; // closer to you on the floor: thicker
     const w = Math.max(1, Math.round(thick * near * (1 - k * 0.85)));
-    ctx.fillStyle = '#0b1210';
+    ctx.fillStyle = col[0];
     ctx.fillRect(Math.round(x - w / 2), Math.round(y - w / 2), w, w);
-    if (w >= 3) {
-      ctx.fillStyle = '#26362f'; // wet sheen on the top edge
+    if (w >= (floor ? 3 : 2)) {
+      ctx.fillStyle = col[1]; // wet sheen on the top edge
       ctx.fillRect(Math.round(x - w / 2), Math.round(y - w / 2), w, 1);
       if (Math.round(s) % 5 === 0) {
         ctx.fillStyle = '#9aa89e'; // suckers underneath
@@ -1100,7 +1126,7 @@ function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1) {
     }
   }
   // the tip curls
-  ctx.fillStyle = '#0b1210';
+  ctx.fillStyle = col[0];
   ctx.fillRect(Math.round(x + Math.cos(a + 1.6)), Math.round(y + Math.sin(a + 1.6)), 1, 1);
 }
 
@@ -1112,6 +1138,30 @@ const TENTACLES = [
   [-9, 92, 1.95, 40, 7, 0.7], [8, 92, 1.2, 44, 7, 2.6], [0, 92, 1.6, 30, 8, 3.7],
   [-12, 18, -2.4, 26, 4, 1.9], [12, 18, -0.7, 26, 4, 4.4],
 ];
+
+// Tentacles out of the lake, wrapped round someone the bell named.
+function drawGrab(ctx, G, n, camX) {
+  const S = n.sink;
+  const sx = Math.round(S.x0 - camX) + 2;
+  const reach = Math.min(1, S.t / GRAB.reach);
+  const ease = reach * reach * (3 - 2 * reach);
+  const gone = S.t > GRAB.under ? Math.min(1, (S.t - GRAB.under) / (GRAB.end - GRAB.under)) : 0;
+  const body = FOOT + (n.yOff || 0);
+  // [base x offset, where on the body it grabs (px above the feet), thickness, phase]
+  // churned water where they come up
+  if (gone < 1) {
+    ctx.fillStyle = 'rgba(200,220,225,0.7)';
+    for (let i = 0; i < 7; i++) ctx.fillRect(sx - 14 + ((i * 5 + Math.floor(G.time * 9)) % 28), LAKE_Y + 1 + (i % 2), 2, 1);
+  }
+  [[-20, 4, 5, 0.4], [19, 8, 4, 2.1], [-8, 12, 3, 3.3], [9, 2, 5, 4.6], [-1, 6, 4, 1.2], [26, 15, 3, 5.4], [-27, 10, 3, 0.9]].forEach(([ox, up, th, ph]) => {
+    const bx = sx + ox, by = LAKE_Y + 8;
+    const tx = sx, ty = body - up;
+    const d = Math.hypot(tx - bx, ty - by);
+    const ang = Math.atan2(ty - by, tx - bx);
+    const len = d * ease * (1 - gone) + (S.t > GRAB.reach ? 2 : 0);
+    if (len > 1) tentacle(ctx, bx, by, ang, len, G.time, ph, th, S.t < GRAB.reach ? 1 : 0.5, false, ['#2c4a42', '#7fa89a']);
+  });
+}
 
 function drawDoorway(ctx, G) {
   const t = G.ns.opened.t;
