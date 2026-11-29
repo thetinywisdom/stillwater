@@ -1229,9 +1229,10 @@ function drawArgueMarks(ctx, G) {
 }
 
 // Speech sits over the speaker's head and moves with them. Someone off screen keeps their
-// words to themselves; two bubbles that would overlap stack, the later one higher.
+// words to themselves. Bubbles that would overlap move apart sideways; if there is no room,
+// the later one goes higher. Tails are drawn first, so one never crosses another bubble.
 function drawBubbles(ctx, G) {
-  const placed = (G.bubbleRects = []);
+  const items = [];
   for (const b of G.bubbles) {
     if (G.time < b.from || G.time > b.until) continue;
     let x, h;
@@ -1249,24 +1250,53 @@ function drawBubbles(ctx, G) {
     const w = Math.max(...lines.map((l) => textWidth(l))) + 4;
     const bh = lines.length * 6 + 3;
     const head = foot - h - 2;
-    let bx = Math.max(1, Math.min(VW - w - 1, Math.round(sx - w / 2)));
-    let by = head - 2 - bh;
-    // out of the way of bubbles already drawn
+    items.push({ b, sx, head, lines, w, h: bh, x: Math.round(sx - w / 2), y: head - 3 - bh });
+  }
+  items.sort((p, q) => p.sx - q.sx);
+  const clash = (p, q) => p.x < q.x + q.w + 2 && p.x + p.w + 2 > q.x && p.y < q.y + q.h + 1 && p.y + p.h + 1 > q.y;
+  // side by side: push right, then back left from the screen edge
+  for (let i = 1; i < items.length; i++) {
+    const p = items[i - 1], q = items[i];
+    if (clash(p, q)) q.x = p.x + p.w + 2;
+  }
+  let edge = VW - 1;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const q = items[i];
+    if (q.x + q.w > edge) q.x = edge - q.w;
+    edge = q.x - 2;
+  }
+  // pushed so far it no longer sits over its speaker? put it back and stack it instead
+  for (const q of items) {
+    if (q.sx < q.x - 8 || q.sx > q.x + q.w + 7) q.x = Math.round(q.sx - q.w / 2);
+    q.x = Math.max(1, Math.min(VW - q.w - 1, q.x));
+  }
+  // still overlapping (no room across): the later one goes up
+  const placed = (G.bubbleRects = []);
+  for (const q of items) {
     for (let tries = 0; tries < 4; tries++) {
-      const hit = placed.find((r) => bx < r.x + r.w + 1 && bx + w + 1 > r.x && by < r.y + r.h + 1 && by + bh + 1 > r.y);
+      const hit = placed.find((r) => clash(q, r));
       if (!hit) break;
-      by = hit.y - bh - 2;
+      q.y = hit.y - q.h - 2;
     }
-    by = Math.max(10, by);
-    placed.push({ x: bx, y: by, w, h: bh });
+    q.y = Math.max(10, q.y);
+    placed.push(q);
+  }
+  // tails: straight down from the box to the head; a box pushed off its speaker gets a stub
+  ctx.fillStyle = '#e8e4d8';
+  for (const q of items) {
+    const tx = Math.max(q.x + 1, Math.min(q.x + q.w - 2, q.sx));
+    // down to head height, then a short step across to the speaker if the box moved
+    const y1 = q.head;
+    ctx.fillRect(tx, q.y + q.h, 1, Math.max(2, y1 - 2 - (q.y + q.h)));
+    if (tx !== q.sx) ctx.fillRect(Math.min(tx, q.sx), y1 - 2, Math.abs(tx - q.sx) + 1, 1);
+  }
+  for (const q of items) {
     ctx.fillStyle = '#e8e4d8';
-    ctx.fillRect(bx, by, w, bh);
-    const tx = Math.max(bx + 1, Math.min(bx + w - 2, sx));
-    ctx.fillRect(tx, by + bh, 1, Math.max(2, head - (by + bh)));
+    ctx.fillRect(q.x, q.y, q.w, q.h);
     // only what's been typed so far (the box is sized for the whole line, so it doesn't jump)
-    let left = b.shown;
-    lines.forEach((l, i) => {
-      if (left > 0) drawText(ctx, l.slice(0, left), bx + 2, by + 2 + i * 6, '#24202a');
+    let left = q.b.shown;
+    q.lines.forEach((l, i) => {
+      if (left > 0) drawText(ctx, l.slice(0, left), q.x + 2, q.y + 2 + i * 6, '#24202a');
       left -= l.length + 1;
     });
   }
