@@ -1,18 +1,20 @@
 // Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
 import { makeRng } from './rng.js';
-import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
+import { drawText, drawTextCentered, textWidth, wrap, setProperNouns } from './font.js';
 import {
   VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet, wrapX, wdx, setRun,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
 } from './world.js';
 import {
-  makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPlayer, drawThing, PLAYER_LOOK, PLAYER_VOICE,
+  makeNeighbours, observed, updateNeighbour, drawNeighbour, drawPlayer, drawThing, PLAYER_LOOK, PLAYER_VOICE, NAMES,
 } from './people.js';
 import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
 import { record, drawNotebook, openNotebook, updateNotebook } from './notebook.js';
 import { sfx, setDrone, blip } from './audio.js';
 import { touchButtons, hitButton, pressButton, drawTouchButtons } from './touchui.js';
+
+setProperNouns(NAMES); // names keep their capitals in sentence case
 import { TELL_TALK, makeMorningTalk, retort, SQUABBLES, duskLine, lakeClue, rumours, reaction } from './talk.js';
 
 export const NIGHTS = 5;

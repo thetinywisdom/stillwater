@@ -7,7 +7,7 @@ const COATS = ['#3f7fd6', '#d46a8e', '#5f8f5a', '#f2c230', '#7a6aa8', '#e8402f',
 export const PLAYER_VOICE = 440;
 export const PLAYER_LOOK = { body: '#262b3a', hair: '#3a2a22', skin: SKIN_COLORS[1], legs: '#2f3236', hairStyle: 'short' };
 
-const NAMES = ['MARA', 'OTTO', 'JUNE', 'ABEL', 'NELL', 'RUTH', 'SILAS', 'IDA', 'HUGO', 'EDIE', 'CAL', 'FERN'];
+export const NAMES = ['MARA', 'OTTO', 'JUNE', 'ABEL', 'NELL', 'RUTH', 'SILAS', 'IDA', 'HUGO', 'EDIE', 'CAL', 'FERN'];
 const LINES = [
   'THE LAKE WAS LOUD LAST NIGHT.',
   'KEEP YOUR DOOR SHUT, DEAR.',

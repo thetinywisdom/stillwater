@@ -1,5 +1,5 @@
 // The street: Brian's tiny-characters houses and old lamps, the lake, sky and fog.
-import { drawText } from './font.js';
+import { drawTinyText as drawText } from './font.js'; // house numbers
 import { drawBuilding, buildingSize } from '../lib/tiny-characters/tinyBuildings.js';
 import { drawProp, propLights } from '../lib/tiny-characters/tinyStreet.js';
 import { drawTree } from '../lib/tiny-characters/tinyNature.js';

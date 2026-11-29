@@ -1,7 +1,7 @@
 // Your notebook, drawn at twice the game's resolution so the handwriting can be small.
 // It opens on a folded map of the lake with your polaroids clipped on by each house.
 // Pick a house to read that neighbour's page; left and right walk round the lake.
-import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
+import { drawTinyText as drawText, drawTinyCentered as drawTextCentered, tinyWidth as textWidth, wrap } from './font.js'; // the notebook is handwritten
 import { PLAYER_LOOK, heightOf, observed } from './people.js';
 import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { drawBuilding, buildingSize } from '../lib/tiny-characters/tinyBuildings.js';
