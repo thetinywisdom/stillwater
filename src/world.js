@@ -179,6 +179,70 @@ function makeSprite(type, seed) {
   return { canvas: c, w, h, wins, door };
 }
 
+const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+const lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+const shadeRGB = (c, k) => c.map((v) => Math.max(0, Math.min(255, Math.round(k > 1 ? v + (255 - v) * (k - 1) : v * k))));
+const WEATHER = 0.55; // how far the paint is pulled toward grey: old painted wood, not new toys
+
+// Paint a house in its owner's colour. Its main wall colour (and the shades of it) becomes
+// theirs, weathered; its roof takes their colour at the roof's own brightness, so a dark roof
+// stays dark. Windows, doors, trim and beams keep their own colours. The see-through shadow
+// some houses cast behind them is left alone.
+function paintHouse(src, coatHex) {
+  const W = src.width, H = src.height, g = src.getContext('2d');
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  const solid = (i) => d[i + 3] >= 250;
+  // the most common solid colour in a band of rows
+  const common = (y0, y1, skip) => {
+    const m = new Map();
+    for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (!solid(i) || (skip && skip(i))) continue;
+      const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    let best = null, bn = 0;
+    for (const [k, n] of m) if (n > bn) { bn = n; best = k; }
+    return best === null ? null : [best >> 16, (best >> 8) & 255, best & 255];
+  };
+  // the same colour as base, lighter or darker
+  const family = (base) => (i) => {
+    const c = [d[i], d[i + 1], d[i + 2]], lc = lum(c) + 1, lb = lum(base) + 1, r = lc / lb;
+    if (r < 0.45 || r > 1.5) return false;
+    let e = 0;
+    for (let k = 0; k < 3; k++) e += Math.abs(c[k] / lc - base[k] / lb);
+    return e < 0.22;
+  };
+  const wall = common(Math.floor(H * 0.5), H - 3);
+  const isWall = wall && family(wall);
+  const roof = common(0, Math.floor(H * 0.4), (i) => isWall && isWall(i));
+  const isRoof = roof && family(roof);
+  const raw = rgb(coatHex), L0 = lum(raw);
+  const paint = raw.map((v) => Math.round(v + (L0 - v) * WEATHER));
+  for (let i = 0; i < d.length; i += 4) {
+    if (!solid(i)) continue;
+    const L = lum([d[i], d[i + 1], d[i + 2]]) + 1;
+    let n = null;
+    if (isWall && isWall(i)) { const k = L / (lum(wall) + 1); n = shadeRGB(paint, k > 1 ? 1 + (k - 1) * 0.8 : k); }
+    else if (isRoof && isRoof(i)) n = shadeRGB(paint, Math.min(1.3, L / (lum(paint) + 1)));
+    if (n) { d[i] = n[0]; d[i + 1] = n[1]; d[i + 2] = n[2]; }
+  }
+  g.putImageData(img, 0, 0);
+}
+
+// Each house in its owner's colour (cols[house] = their coat). House 0 is yours: it stays.
+export function paintStreet(cols) {
+  for (let i = 1; i < STREET.length; i++) {
+    const H = STREET[i];
+    if (!H.plain) H.plain = H.sprite;
+    const c = document.createElement('canvas');
+    c.width = H.plain.width; c.height = H.plain.height;
+    c.getContext('2d').drawImage(H.plain, 0, 0);
+    if (cols[i]) paintHouse(c, cols[i]);
+    H.sprite = c;
+  }
+}
+
 export function buildStreet(rng) {
   STREET = [];
   let x = 6;

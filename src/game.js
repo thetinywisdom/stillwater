@@ -3,7 +3,7 @@ import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText } from './font.js';
 import {
-  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet, wrapX, wdx, setRun,
+  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet, paintStreet, wrapX, wdx, setRun,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
 } from './world.js';
 import {
@@ -49,6 +49,7 @@ function newRun(G, seed) {
   G.night = 1;
   buildStreet(G.rng);
   G.neighbours = makeNeighbours(G.rng);
+  { const cols = []; for (const n of G.neighbours) cols[n.home] = n.look.body; paintStreet(cols); } // each house in its owner's colour
   G.notebook = {};
   G.fog = makeFog(G.rng);
   G.player = { x: doorX(0), y: FOOT + 2, facing: 'right', moving: false, walkT: 0, stepAcc: 0, h: 15 };
@@ -2024,6 +2025,7 @@ export function debug(G) {
     ending: (k) => startEnding(G, k),
     setNight: (n) => { G.night = n; },
     home: () => { G.player.x = doorX(0); },
+    doors: () => [...Array(HOUSES).keys()].map((i) => doorX(i)),
     finale: (t = 0) => { if (G.mode !== 'ending') startEnding(G, 'clear'); G.ending = 'finale'; G.t = t; G.card = null; },
   };
 }
