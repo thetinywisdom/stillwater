@@ -1,5 +1,5 @@
 // Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
-import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock, arrow } from './tutorial.js';
+import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock, arrow, arrowAt } from './tutorial.js';
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText } from './font.js';
 import {
@@ -1309,7 +1309,7 @@ function tutorialTargets(G) {
   const T = G.tut, k = { people: [] };
   const street = G.mode === 'dusk' || G.mode === 'morning';
   const btn = (key, top) => (G.tb || []).find((b) => b.key === key && (top === undefined || (b.y < 60) === top));
-  const onScreen = (n) => { const x = screenX(G, n.x); const top = (n.y ?? FOOT) - observed(n).h; const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until); const under = (G.bubbleRects || []).some((r) => x + 4 > r.x && x - 4 < r.x + r.w && top - 4 > r.y && top - 12 < r.y + r.h); return !talking && !under && x > 4 && x < VW - 4 ? { x, top: (n.y ?? FOOT) - observed(n).h - 7 } : null; };
+  const onScreen = (n) => { const x = screenX(G, n.x); const top = (n.y ?? FOOT) - observed(n).h; const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until); const under = (G.bubbleRects || []).some((r) => x + 4 > r.x && x - 4 < r.x + r.w && top - 4 > r.y && top - 12 < r.y + r.h); return !talking && !under && x > 4 && x < VW - 4 ? { x, fx: midFx(G, n), top: (n.y ?? FOOT) - observed(n).h - 7 } : null; };
   if (street) {
     const all = living(G);
     k.met = all.filter((n) => G.notebook[n.id]).length;
@@ -1407,7 +1407,16 @@ function paintBadge(ctx, n, X, Y) { // fine pixels; ctx already at half scale
   ctx.fillStyle = '#0c0c10';
   (DIGITS[n.home] || []).forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + 3 + i, Y + 2 + j, 1, 1); }));
 }
+// The middle column of someone's body, in half pixels: what the badge, name and arrow over
+// them are centred on. Seen from the front the body is 5 pixels wide; from the side it is 4,
+// one pixel further back, so the middle moves a little when they turn.
+function midFx(G, n) {
+  const x = Math.round(screenX(G, n.x)) * 2;
+  return n.facing === 'left' ? x + 1 : n.facing === 'right' ? x - 1 : x;
+}
+
 function drawBadges(ctx, G) {
+  G.badgeFx = {};
   if (G.nb.open) return;
   const near = nearest(G);
   const named = G.hoverId !== null && G.hoverId !== undefined ? G.neighbours[G.hoverId] : near;
@@ -1417,7 +1426,7 @@ function drawBadges(ctx, G) {
   const items = [];
   for (const n of living(G)) {
     if (n.dissolve || n.rise || talking.has(n.id) || !G.notebook[n.id]) continue; // a stranger has no badge yet
-    const x = Math.round(screenX(G, n.x) * 2) + 3;
+    const x = midFx(G, n);
     if (x < -20 || x > VW * 2 + 20) continue;
     items.push({ n, x, X: x - (BW >> 1), Y: (FOOT + Math.min(0, n.yOff || 0) - observed(n).h) * 2 - 4 - BH });
   }
@@ -1439,6 +1448,8 @@ function drawBadges(ctx, G) {
       if (!moved) break;
     }
   }
+  // where each badge's middle ended up, for the arrow over it
+  for (const q of items) G.badgeFx[q.n.id] = q.X + (BW >> 1);
   ctx.save();
   ctx.scale(0.5, 0.5);
   for (const q of items) {
@@ -1468,7 +1479,8 @@ function drawAim(ctx, G) {
     const n = A.n;
     if (G.tut && G.tut.target === n.id && G.tut.step <= 2) return; // the tutorial already points at them
     const top = (n.y ?? FOOT) + Math.min(0, n.yOff || 0) - observed(n).h;
-    arrow(ctx, screenX(G, n.x) + 2, top - (G.notebook[n.id] ? 19 : 8) - bob, 'down');
+    const fx = G.badgeFx?.[n.id] ?? midFx(G, n); // over the badge and name, else the middle of them
+    arrowAt(ctx, fx, top - (G.notebook[n.id] ? 19 : 8) - bob);
   } else if (A.kind === 'door') {
     const x = screenX(G, doorX(0));
     if (x > 4 && x < VW - 4) arrow(ctx, x, FOOT - 32 - bob, 'down');

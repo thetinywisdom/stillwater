@@ -88,7 +88,7 @@ export function drawTutorial(ctx, G, k) {
   }
   // the arrow, bobbing so it catches the eye
   const bob = Math.round(Math.abs(Math.sin(G.time * 4)) * 2);
-  for (const p of k.people || []) arrow(ctx, p.x, p.top - 6 - bob, 'down');
+  for (const p of k.people || []) arrowAt(ctx, p.fx, p.top - 6 - bob);
   if (k.door) arrow(ctx, k.door.x, k.door.top - 6 - bob, 'down');
   const b = k.button;
   if (b) {
@@ -106,4 +106,17 @@ export function arrow(ctx, x, y, dir) {
   order.forEach((w, i) => ctx.fillRect(x - (w >> 1) - 1, y + i - 1, w + 2, 3));
   ctx.fillStyle = GOLD;
   order.forEach((w, i) => ctx.fillRect(x - (w >> 1), y + i, w, 1));
+}
+
+// The same arrow, pointing down at a person, drawn in half pixels so it can sit exactly over
+// the middle of them, their badge and their name. fx: the middle column, in half pixels.
+export function arrowAt(ctx, fx, y) {
+  const rows = [15, 11, 7, 3], Y = Math.round(y) * 2;
+  ctx.save();
+  ctx.scale(0.5, 0.5);
+  ctx.fillStyle = '#1a1408';
+  rows.forEach((w, i) => ctx.fillRect(fx - (w >> 1) - 2, Y + i * 2 - 2, w + 4, 6));
+  ctx.fillStyle = GOLD;
+  rows.forEach((w, i) => ctx.fillRect(fx - (w >> 1), Y + i * 2, w, 2));
+  ctx.restore();
 }
