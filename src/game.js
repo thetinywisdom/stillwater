@@ -221,7 +221,7 @@ function startNight(G) {
   if (G.tut) return showCard(G, `NIGHT ${G.night}`, ['STAY INSIDE. DO NOT OPEN THE DOOR.']);
   showCard(G, `NIGHT ${G.night}`, [
     'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
-    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[HOLD SPACE] WAIT FOR MORNING']),
+    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP']),
   ]);
 }
 
@@ -378,7 +378,7 @@ function touchInput(G, I) {
     else if (G.mode === 'night') { if (G.ns.knock && G.ns.knock.t > 1.4 && c.x > VW - 22 && c.y > 34) pressed.add('e'); }
     else if (street) tapStreet(G, c, pressed);
   }
-  if (h && !hb && G.mode === 'night' && !G.card && !G.ns.opened && !G.ns.caught) down.add(inWindow(h) && !G.ns.down ? 'up' : 'space');
+  if (h && !hb && G.mode === 'night' && !G.card && !G.ns.opened && !G.ns.caught) { if (inWindow(h) && !G.ns.down) down.add('up'); }
   // walking to where you tapped
   const go = G.go;
   if (go && (go.mode !== G.mode || G.card || G.nb.open || ['left', 'right', 'up', 'down'].some((k) => I.down.has(k)))) G.go = null;
@@ -455,7 +455,7 @@ export function update(G, dt, I) {
       '', ...(G.touch ? ['TAP THE STREET TO WALK, TAP PEOPLE TO TALK.', 'NIGHT: HOLD THE GLASS TO WIPE IT.'] : [
         '[ARROWS] WALK  [E] GREET  [B] RING',
         '[N] NOTEBOOK  [M] MAP  [V] SOUND',
-        'NIGHT: [UP] WIPE GLASS  [SPACE] WAIT']),
+        'NIGHT: [UP] WIPE GLASS  [DOWN] HIDE']),
     ], { maxT: 30 });
     return;
   }
@@ -1019,10 +1019,8 @@ function updateNight(G, dt, I) {
     if (k.t > 6.5) { S.knock = null; S.knockAt = null; setDrone(0.9); }
     return;
   }
-  S.waiting = I.down.has('space') && !I.down.has('up');
-  const speed = S.waiting ? 8 : 1;
   if (S.freeze > 0) S.freeze -= dt;
-  else S.p += (dt * speed) / NIGHT_LEN;
+  else S.p += dt / NIGHT_LEN;
   if (S.knockAt !== null && S.p >= S.knockAt && !S.knock) {
     S.knock = { t: 0 };
     S.down = false; // you get up at the noise
@@ -1359,7 +1357,6 @@ function tutorialTargets(G) {
   }
   if (!street || G.nb.open) {
     if (T.step === 4 || T.step === 7) k.button = btn('n', false);
-    if (T.step === 6) k.button = btn('space');
     return k;
   }
   const t = G.neighbours[T.target];
@@ -1786,7 +1783,6 @@ function drawNightHud(ctx, G) {
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
   let hint = S.down ? say2(G, '[UP] LOOK UP', null) : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
-  if (S.waiting) hint = 'WAITING FOR MORNING >>';
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   if (S.caught || (G.tut && G.touch && !S.knock)) hint = null; // the tips bar says it already
   if (hint && !G.noUi) hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');

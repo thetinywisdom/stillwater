@@ -78,18 +78,21 @@ export function updateNotebook(G, I) {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
     for (const [home, r] of nb.hits || []) if (hit(r)) { if (home) nb.home = home; nb.view = home ? 'page' : 'me'; nb.near = null; turn(); }
   } else if (nb.view === 'me') {
-    if (I.pressed.has('esc') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
+    if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
+    if (nb.mapTab && hit(nb.mapTab)) { nb.view = 'map'; turn(); }
   } else if (nb.view === 'page') {
     const prev = I.pressed.has('left') || (nb.tabs && hit(nb.tabs[0]));
     const next = I.pressed.has('right') || (nb.tabs && hit(nb.tabs[1]));
     if (prev) { nb.home = ring(nb.home, -1); nb.near = null; turn(); }
     if (next) { nb.home = ring(nb.home, 1); nb.near = null; turn(); }
-    if (I.pressed.has('esc') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
+    if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
+    if (nb.mapTab && hit(nb.mapTab)) { nb.view = 'map'; turn(); }
     if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
   } else if (nb.view === 'rules') {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
   } else if (nb.view === 'talk') {
-    if (I.pressed.has('esc') || I.pressed.has('t') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
+    if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
+    if (I.pressed.has('t') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
   }
   return false;
 }

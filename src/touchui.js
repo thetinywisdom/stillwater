@@ -68,7 +68,6 @@ export function touchButtons(G) {
       if (S.knock && S.knock.t > 1.4) acts.push({ ic: 'door', label: 'OPEN THE DOOR', key: 'e', act: true });
       else {
         acts.push(S.down ? { label: 'LOOK UP', key: 'up', act: true } : { label: 'HIDE', key: 'down', act: true });
-        if (!S.visit) acts.push({ label: S.waiting ? 'WAITING...' : 'HOLD TO WAIT', key: 'space', hold: true, act: true });
       }
     }
   }
