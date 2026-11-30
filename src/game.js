@@ -5,7 +5,7 @@ import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText } from './font.js';
 import {
-  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet, paintStreet, wrapX, wdx, setRun,
+  VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, houseDoor, buildStreet, paintStreet, wrapX, wdx, setRun,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
 } from './world.js';
 import {
@@ -15,7 +15,7 @@ import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { makeCopy } from './copies.js';
 import { record, drawNotebook, openNotebook, updateNotebook } from './notebook.js';
 import { drawFinale, finaleSounds, FINALE_LEN } from './finale.js';
-import { sfx, setDrone, blip } from './audio.js';
+import { sfx, setDrone, setRain, blip } from './audio.js';
 import { touchButtons, hitButton, pressButton, drawTouchButtons } from './touchui.js';
 import { drawHiding, newVisit, visitPose, visitEnd, knocksBetween, ARRIVE } from './hiding.js';
 
@@ -204,27 +204,96 @@ function startNight(G) {
   // the lake takes one; every copy already in town takes one more (from night 2)
   const plan = G.plan && G.plan.night === G.night ? G.plan : planNight(G);
   const victims = plan.victims.map((id) => G.neighbours[id]).filter((n) => n.state === 'real');
-  const v = victims[0];
   const camX = Math.max(0, houseX(1) - WX - 6);
-  let targetX = camX + WX + WW + 24;
-  let riseX = camX + WX + Math.round(WW * 0.7);
-  if (v && doorX(v.home) - camX > WX + 8 && doorX(v.home) - camX < WX + WW - 8) {
-    targetX = doorX(v.home);
-    riseX = targetX + (rng.chance(0.5) ? 24 : -24);
-  }
+  // one thing comes up for each person it takes. It knocks at a door or two first; only one opens.
+  const taken = new Set(victims.map((v) => v.home));
+  const things = victims.map((v, i) => planThing(G, v, i, taken, rng));
+  const lastEnd = things.reduce((t, th) => Math.max(t, th.end), 0);
+  const len = Math.max(30, lastEnd + (plan.knock ? 16 : 7)); // the night lasts as long as there's something to watch
+  G.pins = { night: G.night, homes: [] };
   G.ns = {
-    victims, camX, targetX, riseX, p: 0, fogAmt: 0.3, wipeSeen: 0, noticed: false, freeze: 0,
-    knockAt: plan.knock ? 0.72 : null, knock: null, opened: null, scared: false,
+    victims, things, len, camX, cam0: camX, p: 0, fogAmt: 0.3, wipeSeen: 0, noticed: false, freeze: 0,
+    knockAt: plan.knock ? (lastEnd + 3) / len : null, knock: null, opened: null, scared: false, windT: 4, creakT: 9,
     lightsOff: Array.from({ length: HOUSES }, (_, i) => 0.3 + rng.next() * 0.45), squeakT: 0, rose: false,
     down: false, look: 1, visit: null, caught: null, black: null, gone: false,
   };
   setDrone(0.9);
+  setRain(0.8);
   if (G.tut) return showCard(G, `NIGHT ${G.night}`, ['STAY INSIDE. DO NOT OPEN THE DOOR.']);
   showCard(G, `NIGHT ${G.night}`, [
     'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
-    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP']),
+    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.', '< > LOOK ALONG THE LAKE.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[LEFT] [RIGHT] LOOK ALONG THE LAKE', '[E] PIN A HOUSE ON YOUR MAP']),
   ]);
 }
+
+// What one thing from the lake does tonight, in seconds from dusk falling: it rises near the first
+// door, walks to it and knocks, maybe tries another, then goes in at the door that opens.
+const THING_SPEED = 13, KNOCK_LEN = 3.4, ENTER_LEN = 2.4;
+function planThing(G, v, i, taken, rng) {
+  const gone = goneHouses(G);
+  const off = (h) => wdx(doorX(h), doorX(v.home));
+  const free = [...Array(HOUSES).keys()].filter((h) => h !== 0 && h !== v.home && !taken.has(h) && !gone.has(h));
+  // it works along one side towards the house it wants, so it never doubles back
+  const side = rng.chance(0.5) ? 1 : -1;
+  let pool = free.filter((h) => Math.sign(off(h)) === side);
+  if (!pool.length) pool = free;
+  pool.sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)));
+  const decoys = rng.shuffle(pool.slice(0, 3)).slice(0, G.night >= 3 && rng.chance(0.5) ? 2 : 1)
+    .sort((a, b) => Math.abs(off(b)) - Math.abs(off(a)));
+  const stops = [...decoys, v.home];
+  let t = 5 + i * 8 + rng.next() * 2;
+  const start = t;
+  let x = doorX(stops[0]) + (rng.chance(0.5) ? 22 : -22);
+  const segs = [{ kind: 'rise', x0: x, x1: x, t0: t, t1: t + 3 }];
+  const events = [{ t, kind: 'rise', x }];
+  t += 3;
+  for (const h of stops) {
+    const x1 = x + wdx(doorX(h), x);
+    const dur = Math.abs(x1 - x) / THING_SPEED;
+    segs.push({ kind: 'walk', x0: x, x1, t0: t, t1: t + dur });
+    for (let k = 0.3; k < dur; k += 0.55) events.push({ t: t + k, kind: 'step', x: x + (x1 - x) * (k / dur) });
+    t += dur; x = x1;
+    segs.push({ kind: 'knock', x0: x, x1: x, t0: t, t1: t + KNOCK_LEN, home: h });
+    for (const k of [0.5, 1.1, 1.7]) events.push({ t: t + k, kind: 'knock', x });
+    t += KNOCK_LEN;
+    if (h === v.home) {
+      segs.push({ kind: 'enter', x0: x, x1: x, t0: t, t1: t + ENTER_LEN, home: h });
+      events.push({ t, kind: 'open', x });
+      t += ENTER_LEN;
+    }
+  }
+  return { victim: v.id, home: v.home, stops, start, end: t, segs, events, fired: 0, gone: false };
+}
+
+// Where a thing is at night-clock T (seconds), or null when it isn't out.
+function thingAt(th, T) {
+  if (th.gone || T < th.start || T >= th.end) return null;
+  const s = th.segs.find((g) => T < g.t1) || th.segs[th.segs.length - 1];
+  const k = Math.min(1, Math.max(0, (T - s.t0) / (s.t1 - s.t0)));
+  const x = s.x0 + (s.x1 - s.x0) * k;
+  const prev = th.segs[th.segs.indexOf(s) - 1];
+  const facing = s.kind === 'walk' ? Math.sign(s.x1 - s.x0) || 1 : prev ? Math.sign(prev.x1 - prev.x0) || 1 : 1;
+  return {
+    x, kind: s.kind, k, home: s.home, facing,
+    foot: s.kind === 'rise' ? VH + 20 - (VH + 20 - FOOT) * k : FOOT,
+    rising: s.kind === 'rise',
+  };
+}
+const nightT = (S) => S.p * S.len;
+// where a world x lands on the screen, for a view whose left edge is at camX (round the ring)
+const ringScreen = (x, camX) => wdx(x, camX + VW / 2) + VW / 2;
+function thingsSeen(S) {
+  const T = nightT(S), out = [];
+  for (const th of S.things) {
+    const at = thingAt(th, T);
+    if (!at) continue;
+    const sx = ringScreen(at.x, S.camX);
+    out.push({ th, at, sx, visible: sx > WX - 2 && sx < WX + WW + 2 });
+  }
+  return out;
+}
+// how loud something at world x sounds from your house
+const nearVol = (S, x) => Math.max(0.1, 1 - Math.abs(ringScreen(x, S.cam0) - VW / 2) / 260);
 
 // Decide tonight ahead of time, so a neighbour can have heard a rumour about it.
 // The lake takes one; every copy already in town takes one more (from night 2).
@@ -241,6 +310,7 @@ function planNight(G, night = G.night) {
 
 function startMorning(G) {
   saveRun(G, 'morning');
+  setRain(0, 3);
   G.mode = 'morning';
   G.t = 0;
   G.plan = null;
@@ -1029,7 +1099,7 @@ function updateNight(G, dt, I) {
     return;
   }
   if (S.freeze > 0) S.freeze -= dt;
-  else S.p += dt / NIGHT_LEN;
+  else S.p += dt / S.len;
   if (S.knockAt !== null && S.p >= S.knockAt && !S.knock) {
     S.knock = { t: 0 };
     S.down = false; // you get up at the noise
@@ -1044,6 +1114,7 @@ function updateNight(G, dt, I) {
   // the moment it turned to look at you is over: now it comes to your window
   if (S.noticed && S.freeze <= 0 && !S.gone) {
     S.gone = true;
+    if (S.seenThing) S.seenThing.gone = true;
     S.visit = newVisit(G.rng);
     setDrone(0.4, 0.8);
     sfx.creep(ARRIVE);
@@ -1056,21 +1127,43 @@ function updateNight(G, dt, I) {
     S.squeakT -= dt;
     if (S.squeakT <= 0) { S.squeakT = 0.13; sfx.squeak(); }
   } else S.fogAmt = Math.min(0.8, S.fogAmt + dt * 0.03);
-  // the thing notices you if you wipe while it's in view
-  const fig = figure(S);
-  if (fig && fig.visible && wiping && S.fogAmt < 0.5 && !S.noticed && !S.scare) {
+  // look along the lake, left and right round the ring
+  const pan = (I.down.has('right') ? 1 : 0) - (I.down.has('left') ? 1 : 0);
+  if (pan && !S.down && !S.scare) S.camX += pan * 75 * dt;
+  // things out tonight: what they do makes noise wherever you're looking
+  const T = nightT(S);
+  for (const th of S.things) {
+    while (th.fired < th.events.length && th.events[th.fired].t <= T) {
+      const e = th.events[th.fired++];
+      if (th.gone) continue;
+      const vol = nearVol(S, e.x);
+      if (e.kind === 'rise') sfx.rise();
+      else if (e.kind === 'step') sfx.wetStep(vol * 0.8);
+      else if (e.kind === 'knock') sfx.knock1(vol * 0.5);
+      else if (e.kind === 'open') { sfx.latch(); S.lightsOff[th.home] = Math.min(S.lightsOff[th.home], S.p + ENTER_LEN / S.len); }
+    }
+  }
+  // the rest of the night: wind, and the porch
+  S.windT -= dt;
+  if (S.windT <= 0) { S.windT = 7 + Math.random() * 9; sfx.wind(); }
+  S.creakT -= dt;
+  if (S.creakT <= 0) { S.creakT = 12 + Math.random() * 14; sfx.creak(); }
+  // pin the house in the middle of the window on your map
+  if (I.pressed.has('e') && !S.down) pinHouse(G);
+  // a thing notices you if you wipe while it's in view
+  const seen = thingsSeen(S).find((o) => o.visible && !o.at.rising);
+  if (seen && wiping && S.fogAmt < 0.5 && !S.noticed && !S.scare) {
     S.wipeSeen += dt;
     if (S.wipeSeen > 0.7) {
       S.noticed = true;
       G.stats.noticed++;
       S.freeze = 1.8;
-      const f = figure(S);
-      S.seenX = f ? f.x - S.camX : WX + WW / 2;
-      S.seenFoot = f ? f.foot : FOOT;
+      S.seenThing = seen.th;
+      S.seenX = seen.sx;
+      S.seenFoot = seen.at.foot;
       sfx.sting();
     }
   }
-  if (!S.rose && S.p >= 0.15) { S.rose = true; sfx.rise(); }
   if (S.p >= 1) startMorning(G);
 }
 
@@ -1146,24 +1239,22 @@ function drawGlassTentacles(ctx, t, prog) {
   ctx.globalAlpha = 1;
 }
 
-// Where the thing from the lake is, at night progress p.
-function figure(S) {
-  const p = S.p;
-  if (p < 0.15 || !S.victims.length || S.gone) return null;
-  let x, foot, rising = false;
-  if (p < 0.3) {
-    const k = (p - 0.15) / 0.15;
-    x = S.riseX;
-    foot = VH + 20 - (VH + 20 - FOOT) * k;
-    rising = true;
-  } else if (p < 0.62) {
-    const k = (p - 0.3) / 0.32;
-    x = S.riseX + (S.targetX - S.riseX) * k;
-    foot = FOOT;
-  } else return null;
-  const sx = x - S.camX;
-  const visible = sx > WX - 2 && sx < WX + WW + 2;
-  return { x, foot, rising, visible, facing: S.targetX >= S.riseX ? 1 : -1, walkK: p };
+// Pin the house in the middle of the window on your notebook map (or take the pin off).
+function pinHouse(G) {
+  const S = G.ns;
+  let best = -1, bd = 1e9;
+  for (let i = 1; i < HOUSES; i++) {
+    const d = Math.abs(ringScreen(houseX(i) + houseW(i) / 2, S.camX) - VW / 2);
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best < 0 || bd > WW / 2) return;
+  const P = G.pins;
+  sfx.page();
+  if (P.homes.includes(best)) { P.homes = P.homes.filter((h) => h !== best); narrate(G, 'TOOK THE PIN OFF THE MAP.', { dur: 2 }); return; }
+  if (P.homes.length >= 3) P.homes.shift();
+  P.homes.push(best);
+  const far = Math.abs(wdx(houseX(best) + houseW(best) / 2, S.cam0 + VW / 2)) > 120;
+  narrate(G, far ? "PINNED IT ON MY MAP. TOO FAR TO READ THE NUMBER." : `PINNED NO.${best} ON MY MAP.`, { dur: 2.6 });
 }
 
 function updateEnding(G, dt, I) {
@@ -1668,6 +1759,38 @@ function drawRoom(ctx) {
   for (let y = 0; y < VH; y += 6) ctx.fillRect(0, y, VW, 1);
 }
 
+// One stretch of the view from your window, for a camera at camX.
+function drawNightPiece(ctx, G, camX, w, going) {
+  const S = G.ns;
+  drawSky(ctx, 0.12, 'dusk');
+  drawHills(ctx, camX, 0.1);
+  drawHouses(ctx, camX, 0.1, w, goneHouses(G));
+  // far house numbers are lost in the fog
+  for (let i = 1; i < HOUSES; i++) {
+    const hx = Math.round(houseX(i) - camX);
+    if (hx > VW || hx + houseW(i) < -4) continue;
+    const fade = Math.min(1, Math.max(0, (Math.abs(wdx(houseX(i) + houseW(i) / 2, S.cam0 + VW / 2)) - 80) / 80));
+    if (fade > 0) { ctx.fillStyle = `rgba(60,64,76,${(fade * 0.95).toFixed(2)})`; ctx.fillRect(hx + 2, GROUND - 9, 5, 7); }
+  }
+  drawStreet(ctx, camX, 0.1);
+  drawLampPosts(ctx, camX);
+  drawLake(ctx, camX, G.time, 0.15);
+  drawLights(ctx, camX, 0.62, w, S.p < 0.85 ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1, 'rgb(110,115,150)');
+  // the door that opens: warm light, and it goes in
+  for (const o of going) {
+    const a = Math.min(1, o.at.k * 4) * (1 - Math.max(0, (o.at.k - 0.75) / 0.25));
+    const D = houseDoor(o.th.home) || { l: doorX(o.th.home) - 3, r: doorX(o.th.home) + 3, top: GROUND - 14, bottom: GROUND - 1 };
+    const dl = Math.round(D.l - camX), dw = D.r - D.l + 1;
+    ctx.fillStyle = `rgba(240,200,120,${(0.95 * a).toFixed(2)})`;
+    ctx.fillRect(dl, D.top, dw, D.bottom - D.top + 1);
+    for (let i = 0; i < 5; i++) { // light spilling out down the path
+      ctx.fillStyle = `rgba(240,200,120,${(0.3 * a * (1 - i / 5)).toFixed(2)})`;
+      ctx.fillRect(dl - 1 - i, D.bottom + 1 + i, dw + 2 + i * 2, 1);
+    }
+  }
+  drawFog(ctx, G.fog, camX, G.time * 1.5, 0.9 + G.night * 0.15, '64,72,86');
+}
+
 function drawWindowView(ctx, G) {
   const S = G.ns;
   drawRoom(ctx);
@@ -1676,26 +1799,54 @@ function drawWindowView(ctx, G) {
   ctx.beginPath();
   ctx.rect(WX, WY, WW, WH);
   ctx.clip();
-  const camX = S.camX;
   const savedCam = G.camX;
-  G.camX = camX;
   const w = Array.from({ length: HOUSES }, () => ({ L: false, R: false }));
   for (const n of G.neighbours) {
     if (n.state !== 'real' && n.state !== 'copy') continue;
     if (S.p < S.lightsOff[n.home]) w[n.home][observed(n).window] = true;
   }
-  // the victim's window flickers as it goes in
-  const v = S.victims[0];
-  if (v && S.p > 0.62 && S.p < 0.7) w[v.home][observed(v).window] = Math.sin(G.time * 30) > 0;
-  drawSky(ctx, 0.12, 'dusk');
-  drawHills(ctx, camX, 0.1);
-  drawHouses(ctx, camX, 0.1, w, goneHouses(G));
-  drawStreet(ctx, camX, 0.1);
-  drawLampPosts(ctx, camX);
-  drawLake(ctx, camX, G.time, 0.15);
-  drawLights(ctx, camX, 0.62, w, S.p < 0.85 ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1, 'rgb(110,115,150)');
-  drawFog(ctx, G.fog, camX, G.time * 1.5, 0.9 + G.night * 0.15, '64,72,86');
-  const fig = figure(S);
+  const seen = thingsSeen(S);
+  // the door it goes in at: lit, and that house's window flickers
+  const going = seen.filter((o) => o.at.kind === 'enter');
+  for (const o of going) {
+    const n = G.neighbours.find((m) => m.home === o.th.home);
+    if (n) w[o.th.home][observed(n).window] = Math.sin(G.time * 30) > 0;
+  }
+  // round the ring: the view can sit across the join
+  const c0 = wrapX(S.camX), split = WORLD_W - c0;
+  const pieces = split >= VW ? [[0, VW, c0]] : [[0, split, c0], [split, VW - split, c0 - WORLD_W]];
+  for (const [x0, pw, cam] of pieces) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, pw, VH); ctx.clip();
+    G.camX = cam;
+    drawNightPiece(ctx, G, cam, w, going);
+    ctx.restore();
+  }
+  G.camX = savedCam;
+  const camX = S.camX;
+  // the things: only ever silhouettes from the window, you never get a good look
+  if (seen.length) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, VW, LAKE_Y);
+    ctx.clip();
+    const sil = silCanvas();
+    const sg = sil.getContext('2d');
+    sg.clearRect(0, 0, VW, VH);
+    sg.globalCompositeOperation = 'source-over';
+    for (const o of seen) {
+      if (o.sx < -20 || o.sx > VW + 20) continue;
+      if (S.noticed && S.freeze > 0 && o.th === S.seenThing) drawThing(sg, o.sx, o.at.foot, 18, 0, G.time, false); // it turns to face your window
+      else drawThing(sg, o.sx, o.at.foot, 18, o.at.facing, G.time, o.at.kind === 'walk' || o.at.rising);
+    }
+    sg.globalCompositeOperation = 'source-in';
+    sg.fillStyle = '#06080b';
+    sg.fillRect(0, 0, VW, VH);
+    ctx.drawImage(sil, 0, 0);
+    ctx.restore();
+  }
+  // the far side of the lake is lost in fog: the further round you look, the less you make out
+  const far = Math.min(1, Math.abs(wdx(S.camX, S.cam0)) / 260);
+  if (far > 0.02) { ctx.fillStyle = `rgba(64,72,86,${(far * 0.45).toFixed(2)})`; ctx.fillRect(WX, WY, WW, WH); }
   const vis = S.visit, coming = vis && !S.caught && vis.t < ARRIVE;
   if (coming) {
     // it comes straight at your window, growing until it fills the glass
@@ -1714,24 +1865,7 @@ function drawWindowView(ctx, G) {
     sg.fillRect(0, 0, VW, VH);
     ctx.drawImage(sil, 0, 0);
   }
-  if (fig) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, VW, LAKE_Y);
-    ctx.clip();
-    // only ever a silhouette from the window: you never get a good look at it
-    const sil = silCanvas();
-    const sg = sil.getContext('2d');
-    sg.clearRect(0, 0, VW, VH);
-    sg.globalCompositeOperation = 'source-over';
-    if (S.noticed && S.freeze > 0) drawThing(sg, fig.x - camX, fig.foot, 18, 0, G.time, false); // it turns to face your window
-    else drawThing(sg, fig.x - camX, fig.foot, 18, fig.facing, G.time, true);
-    sg.globalCompositeOperation = 'source-in';
-    sg.fillStyle = '#06080b';
-    sg.fillRect(0, 0, VW, VH);
-    ctx.drawImage(sil, 0, 0);
-    ctx.restore();
-  }
+  void camX;
   // condensation on the glass
   ctx.fillStyle = `rgba(96,104,116,${S.fogAmt * 0.7})`;
   ctx.fillRect(WX, WY, WW, WH);
@@ -1776,7 +1910,8 @@ function drawNightHud(ctx, G) {
   ctx.fillRect(0, 0, VW, 9);
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
-  let hint = S.down ? say2(G, '[UP] LOOK UP', null) : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
+  const alt = Math.floor(G.time / 4) % 2; // two hints, taking turns
+  let hint = S.down ? say2(G, '[UP] LOOK UP', null) : alt ? say2(G, '[<] [>] LOOK  [E] PIN', '< > LOOK ALONG THE LAKE') : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   if (S.caught || (G.tut && G.touch && !S.knock)) hint = null; // the tips bar says it already
   if (hint && !G.noUi) hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');

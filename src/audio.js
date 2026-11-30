@@ -2,6 +2,7 @@
 let ac = null;
 let master = null;
 let droneGain = null;
+let rainGain = null;
 let noiseBuf = null;
 let muted = false;
 
@@ -49,6 +50,33 @@ export function initAudio() {
   lg.gain.value = 0.03;
   lfo.connect(lg).connect(ng.gain);
   lfo.start();
+  // Rain at night: a hiss on the glass, high and soft, swelling a little.
+  rainGain = ac.createGain();
+  rainGain.gain.value = 0;
+  rainGain.connect(master);
+  const rn = ac.createBufferSource();
+  rn.buffer = noiseBuf;
+  rn.loop = true;
+  const hp = ac.createBiquadFilter();
+  hp.type = 'bandpass';
+  hp.frequency.value = 5200;
+  hp.Q.value = 0.6;
+  const rg = ac.createGain();
+  rg.gain.value = 0.05;
+  rn.connect(hp).connect(rg).connect(rainGain);
+  rn.start(0, 0.7);
+  const rl = ac.createOscillator();
+  rl.frequency.value = 0.07;
+  const rlg = ac.createGain();
+  rlg.gain.value = 0.02;
+  rl.connect(rlg).connect(rg.gain);
+  rl.start();
+}
+
+// Rain on the window, 0..1.
+export function setRain(level, time = 2) {
+  if (!ac || !rainGain) return;
+  rainGain.gain.setTargetAtTime(level, ac.currentTime, time / 3);
 }
 
 export function setMuted(m) {
@@ -236,6 +264,28 @@ export const sfx = {
     o.stop(t + dur + 0.1); vib.stop(t + dur + 0.1);
     noise(t, dur * 0.8, 'bandpass', 3000, 0.04, 1.5); // breath
   },
+  // wind: a long low gust that rises and falls
+  wind() {
+    if (!ac) return;
+    const t = ac.currentTime, dur = 3 + Math.random() * 2;
+    const s = ac.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(700 + Math.random() * 300, t + dur * 0.5); f.frequency.linearRampToValueAtTime(250, t + dur);
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.09, t + dur * 0.45); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + dur + 0.1);
+  },
+  // a board on your porch, taking weight
+  creak() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(140 + Math.random() * 40, t); o.frequency.linearRampToValueAtTime(95, t + 0.5);
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 600; f.Q.value = 6;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + 0.6);
+  },
+  // a wet bare step, somewhere outside
+  wetStep(vol = 1) { if (!ac) return; const t = ac.currentTime; noise(t, 0.07, 'lowpass', 700, 0.08 * vol, 1); tone(t, 160, 0.05, 0.03 * vol, 'sine', 90); },
   rise() {
     if (!ac) return;
     const t = ac.currentTime;

@@ -67,6 +67,7 @@ export function touchButtons(G) {
     if (S && !S.opened && !S.caught && !S.black && !G.confirm) {
       if (S.knock && S.knock.t > 1.4) acts.push({ ic: 'door', label: 'OPEN THE DOOR', key: 'e', act: true });
       else {
+        if (!S.down && !S.visit && !S.scare) acts.push({ label: '<', key: 'left', hold: true }, { label: '>', key: 'right', hold: true }, { label: 'PIN', key: 'e', act: true });
         acts.push(S.down ? { label: 'LOOK UP', key: 'up', act: true } : { label: 'HIDE', key: 'down', act: true });
       }
     }
@@ -79,7 +80,7 @@ export function touchButtons(G) {
   x = VW - 3;
   for (const b of right) { b.w = width(b); x -= b.w; b.x = x; b.y = TOP; b.h = H; x -= 3; }
   x = VW - 3;
-  for (const b of acts.reverse()) { b.h = 13; b.w = Math.max(width(b), 24); x -= b.w; b.x = x; b.y = VH - 3 - b.h; x -= 3; }
+  for (const b of acts.reverse()) { b.h = 13; b.w = Math.max(width(b), b.label && b.label.length === 1 ? 14 : 24); x -= b.w; b.x = x; b.y = VH - 3 - b.h; x -= 3; }
   const bw = book.reduce((t, b) => t + width(b) + 3, -3);
   x = Math.round(VW / 2 - bw / 2);
   for (const b of book) { b.w = width(b); b.x = x; b.h = 9; b.y = VH - 10; x += b.w + 3; }

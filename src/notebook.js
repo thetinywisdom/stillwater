@@ -574,6 +574,11 @@ function drawMap(ctx, G) {
     if (st) rubber(g, st[0], st[1], fx + PW / 2 - (inward > 0 ? 4 : -4), hy + PH - 8, st[2], true); // ends above the names
     const bx = Math.min(hx, fx), bw = PW * 2 - 4;
     hits.push([i, [bx, hy, bw + 2, PH + 4]]);
+    if (G.pins && G.pins.homes.includes(i)) { // pinned from your window last night
+      R(g, hx + PW - 4, hy + 1, 1, 4, '#3a3030');
+      R(g, hx + PW - 6, hy - 3, 5, 5, '#c03028');
+      R(g, hx + PW - 5, hy - 2, 1, 1, '#f0a090');
+    }
     if (G.nb.home === i) {
       // picked: a red pencil ring round the pair
       g.strokeStyle = '#c03028'; g.lineWidth = 1;
