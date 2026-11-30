@@ -358,8 +358,34 @@ function startMorning(G) {
     if (c.length) G.fakeNote = G.rng.pick(c).id;
   }
   resetPositions(G);
+  // sabotage: in the night it left a false sign at a real neighbour's house, to make them look like one of its own
+  G.sabotage = null;
+  if (G.night >= 2 && !G.tut) {
+    const cand = reals(G);
+    if (cand.length && G.rng.chance(0.6)) {
+      const n = G.rng.pick(cand);
+      G.sabotage = { night: G.night, id: n.id, kind: G.rng.pick(['wet', 'window']) };
+      if (G.sabotage.kind === 'wet') {
+        const dx = doorX(n.home), from = G.rng.chance(0.5) ? -1 : 1;
+        G.parts.push({ kind: 'wetstep', x: dx, life: 1e6 });
+        for (let k = 4; k < 40; k += 3) G.parts.push({ kind: 'print', x: dx + from * k + (k % 2), life: 1e6 }); // up from the water to the door
+      }
+      G.log[G.log.length - 1].sabotage = { ...G.sabotage };
+    }
+  }
   G.rings = copies(G).length;
   G.talk = makeMorningTalk(G, G.rng, living(G));
+  // and one of its copies points at the false sign
+  if (G.sabotage) {
+    const n = G.neighbours[G.sabotage.id];
+    const cs = living(G).filter((m) => m.state === 'copy' && m !== n);
+    const liar = cs.find((m) => !(G.talk[m.id] && G.talk[m.id].kin)) || cs[0];
+    if (liar) {
+      G.talk[liar.id] = G.sabotage.kind === 'wet'
+        ? { from: liar.id, to: n.id, kind: 'accuse', text: `${n.name}'S STEP IS SOAKING WET. GO LOOK.`, face: "WHY IS YOUR STEP SO WET?", tag: 'WET STEP' }
+        : { from: liar.id, to: n.id, kind: 'accuse', text: `${n.name} HAD BOTH WINDOWS LIT ALL NIGHT.`, face: 'WHY WERE BOTH YOUR WINDOWS LIT?', tag: 'BOTH WINDOWS' };
+    }
+  }
   G.after = null;
   G.quiet = false;
   G.townAt = ev(G, 'restless') ? Math.round(TOWN_RINGS_AT * 0.6) : TOWN_RINGS_AT;
@@ -402,6 +428,7 @@ function startMorning(G) {
     G.notebookLost ? 'YOUR NOTEBOOK IS SOAKED THROUGH.' : 'CHECK THEM AGAINST YOUR NOTEBOOK.',
     'LISTEN. THEY WILL BLAME EACH OTHER.',
     ev(G, 'restless') ? 'THE TOWN IS RESTLESS. IT WILL RING SOONER.' : 'TAKE TOO LONG AND THE TOWN RINGS IT.',
+    ...(G.sabotage && !G.warnedSabotage && (G.warnedSabotage = true) ? ['IT LEAVES FALSE SIGNS TOO.'] : []),
     ...(G.night === 1 ? ['HEIGHT, COAT, SPOT, WINDOW, WALK...', 'A COPY ALWAYS GETS SOMETHING WRONG.'] : []),
     '', '[B] RING A BELL  [N] NOTEBOOK',
   ]);
@@ -1339,6 +1366,8 @@ function updateEnding(G, dt, I) {
 function windowsFor(G, p, mode) {
   const w = Array.from({ length: HOUSES }, () => ({ L: false, R: false }));
   if (ev(G, 'power') && mode !== 'ending') return w; // the power's out: every window dark
+  const sab = mode === 'morning' && G.sabotage && G.sabotage.night === G.night && G.sabotage.kind === 'window' ? G.neighbours[G.sabotage.id] : null;
+  if (sab && sab.state === 'real') w[sab.home].L = w[sab.home].R = true; // a false sign: both of theirs lit
   if (mode === 'dusk') { w[0].L = w[0].R = p > 0.3; }
   if (mode === 'morning' || mode === 'ending') { w[0].L = true; }
   for (const n of G.neighbours) {
@@ -1383,6 +1412,11 @@ function drawScenePiece(ctx, G, o) {
   // puddles + footprints
   for (const p of G.parts) {
     if (p.kind === 'puddle') { ctx.fillStyle = 'rgba(70,110,125,0.8)'; ctx.fillRect(Math.round(p.x - at(p.x)) - 5, FOOT - 1, 11, 1); }
+    if (p.kind === 'wetstep') { // a soaked doorstep: a dark pool with a shine on it
+      const x = Math.round(p.x - at(p.x));
+      ctx.fillStyle = 'rgba(40,70,86,0.9)'; ctx.fillRect(x - 7, FOOT - 2, 15, 2); ctx.fillRect(x - 4, FOOT, 9, 1);
+      ctx.fillStyle = 'rgba(150,190,205,0.8)'; ctx.fillRect(x - 3, FOOT - 2, 3, 1);
+    }
     if (p.kind === 'print') { ctx.fillStyle = `rgba(30,50,64,${Math.min(1, p.life / 2)})`; ctx.fillRect(Math.round(p.x - at(p.x)) - 2, FOOT - 1, 2, 1); }
   }
   // people go on their own layer so lit windows behind them never shine through them

@@ -204,7 +204,7 @@ const stampFor = (n) => (n.state === 'gone' ? ['TAKEN', '#c8382c', 0.1]
 const SAID = {
   TALLER: 'LOOKS TALLER', WET: 'IS DRIPPING WET', 'WRONG SPOT': 'IN THE WRONG SPOT', WINDOW: 'LIT THE WRONG WINDOW',
   'NO STEPS': "FEET DON'T STEP", COAT: 'COAT IS THE WRONG SHADE', 'NEVER MOVES': 'NEVER MOVES', ECHOES: 'REPEATS WHAT I SAY',
-  STARES: 'KEEPS STARING AT ME', 'GUT FEELING': 'JUST A GUT FEELING',
+  STARES: 'KEEPS STARING AT ME', 'GUT FEELING': 'JUST A GUT FEELING', 'WET STEP': 'STEP IS SOAKING WET', 'BOTH WINDOWS': 'BOTH WINDOWS LIT',
 };
 
 function drawPage(ctx, G) {
@@ -432,6 +432,7 @@ export function drawRecap(ctx, G) {
       lines.push([`IT TOOK ${name(t.id)}.`, INK]);
       if (t.tells[0]) lines.push([`  ${TELL_INFO[t.tells[0]] || t.tells[0]}`, FAINT]); // what would have given it away
     }
+    if (e.sabotage) lines.push([`A FALSE SIGN AT ${name(e.sabotage.id)}'S.`, PENCIL]);
     if (!e.rang.length) lines.push(['NOBODY RANG THE BELL.', PENCIL]);
     for (const r of e.rang) lines.push([`${r.town ? 'THE TOWN RANG' : 'I RANG'} ${name(r.id)}: ${r.copy ? 'THE COPY' : 'REAL'}.`, r.copy ? GREEN : RED]);
   }
