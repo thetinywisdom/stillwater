@@ -50,14 +50,15 @@ export function updateTutorial(G, dt, k) {
   if (T.step < 9 && k.esc) endTutorial(G);
 }
 
-// [text, key] for this step, in the player's words.
+// [text, key] for this step, in the player's words. A stranger has no name until you've
+// greeted them, so the first steps say SOMEONE and THEM, and the arrow shows who.
 function line(G, k) {
   const T = G.tut, t = G.touch;
   const who = G.neighbours[T.target]?.name || 'THEM';
   switch (T.step) {
-    case 1: return [`WALK TO ${who}`, t ? 'TAP THE STREET' : '[ARROWS]'];
-    case 2: return [`GREET ${who}`, t ? 'TAP THEM' : '[E]'];
-    case 3: return ['OPEN YOUR NOTEBOOK', t ? 'TAP NOTEBOOK' : '[N]'];
+    case 1: return ['WALK TO SOMEONE', t ? 'TAP THE STREET' : '[ARROWS]'];
+    case 2: return ['GREET THEM', t ? 'TAP THEM' : '[E]'];
+    case 3: return [`${who} NOTED. OPEN NOTEBOOK`, t ? 'TAP NOTEBOOK' : '[N]'];
     case 4: return ['READ, THEN CLOSE IT', t ? 'TAP CLOSE' : '[N]'];
     case 5: return k.unmet ? [`GREET EVERYONE ${k.met}/${k.met + k.unmet}`, t ? 'TAP THEM' : '[E]'] : ['GO HOME FOR THE NIGHT', t ? 'TAP YOUR DOOR' : '[E]'];
     case 6: return ['STAY IN. WAIT FOR MORNING', t ? 'HOLD THE BUTTON' : 'HOLD [SPACE]'];

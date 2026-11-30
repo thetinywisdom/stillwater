@@ -1353,7 +1353,8 @@ function drawHud(ctx, G) {
   if (G.confirm) hint = G.confirm.text.replace(/\s*\[.*$/, ''); // YES/NO are buttons
   else if (!G.touch) { // on a phone you just tap them, so these go without saying
     const n = nearest(G);
-    if (n) hint = G.mode === 'morning' && G.rings > 0 ? `${n.name}  [E] GREET  [B] RING` : `${n.name}  [E] GREET`;
+    const who = G.notebook[n?.id] ? `${n.name}  ` : ''; // a stranger's name isn't known yet
+    if (n) hint = G.mode === 'morning' && G.rings > 0 ? `${who}[E] GREET  [B] RING` : `${who}[E] GREET`;
     else if (atHome(G)) hint = '[E] GO INSIDE';
     else if (G.mode === 'morning' && G.quiet) hint = 'DONE FOR TODAY. [ENTER] GO HOME';
   }
@@ -1400,7 +1401,7 @@ function drawBadges(ctx, G) {
   // where each badge wants to be: over the head (fine pixels)
   const items = [];
   for (const n of living(G)) {
-    if (n.dissolve || n.rise || talking.has(n.id)) continue;
+    if (n.dissolve || n.rise || talking.has(n.id) || !G.notebook[n.id]) continue; // a stranger has no badge yet
     const x = Math.round(screenX(G, n.x) * 2) + 3;
     if (x < -20 || x > VW * 2 + 20) continue;
     items.push({ n, x, X: x - (BW >> 1), Y: (FOOT + Math.min(0, n.yOff || 0) - observed(n).h) * 2 - 4 - BH });
@@ -1432,17 +1433,12 @@ function drawBadges(ctx, G) {
     ctx.fillStyle = '#0c0c10';
     (DIGITS[n.home] || []).forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + 3 + i, Y + 2 + j, 1, 1); }));
   }
-  // the name: right of the badge; left if that is taken or off screen; above if both are
+  // the name: centred above the badge, kept on screen
   const q = items.find((t) => t.n === named);
   if (q) {
     const tw = q.n.name.length * 4 - 1;
-    const free = (x0) => x0 >= 1 && x0 + tw <= VW * 2 - 1 && !items.some((t) => t !== q && x0 < t.X + BW + 1 && x0 + tw + 1 > t.X && Math.abs(t.Y - q.Y) < BH);
-    let nx = q.X + BW + 2, ny = q.Y + 2;
-    if (!free(nx)) {
-      if (free(q.X - 2 - tw)) nx = q.X - 2 - tw;
-      else { nx = Math.max(1, Math.min(VW * 2 - 1 - tw, Math.round(q.X + BW / 2 - tw / 2))); ny = q.Y - 7; }
-    }
-    drawTinyText(ctx, q.n.name, nx, ny, '#f0e0b0');
+    const nx = Math.max(1, Math.min(VW * 2 - 1 - tw, Math.round(q.X + BW / 2 - tw / 2)));
+    drawTinyText(ctx, q.n.name, nx, q.Y - 7, '#f0e0b0');
   }
   ctx.restore();
 }
@@ -1458,7 +1454,8 @@ function drawArgueMarks(ctx, G) {
   const right = mid >= VW - 2;
   // in fine pixels: the house badge, and a small triangle in the same colour, tip outward
   const ay = 116, coat = observed(A.b).look.body;
-  const BWD = BADGE[0].length, gap = 2, tw = 4;
+  const known = !!G.notebook[A.b.id]; // a stranger's number isn't shown: just the arrow
+  const BWD = known ? BADGE[0].length : 0, gap = known ? 2 : 0, tw = 4;
   const w = BWD + gap + tw;
   const x0 = right ? VW * 2 - 3 - w : 3;
   ctx.save(); ctx.scale(0.5, 0.5);
@@ -1466,7 +1463,7 @@ function drawArgueMarks(ctx, G) {
   ctx.fillStyle = coat;
   for (let i = 0; i < tw; i++) ctx.fillRect(right ? tipX - i : tipX + i, ay - i, 1, i * 2 + 1);
   const bxl = right ? tipX - tw - gap - BWD + 1 : tipX + tw + gap;
-  paintBadge(ctx, A.b, bxl, ay - 4);
+  if (known) paintBadge(ctx, A.b, bxl, ay - 4);
   ctx.restore();
 }
 
