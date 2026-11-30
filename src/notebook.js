@@ -7,6 +7,7 @@ import { drawCharacter } from '../lib/tiny-characters/tinyCharacters.js';
 import { drawBuilding, buildingSize } from '../lib/tiny-characters/tinyBuildings.js';
 import { drawTree } from '../lib/tiny-characters/tinyNature.js';
 import { streetWindows, doorX, WORLD_W, HOUSES } from './world.js';
+import { TELL_INFO } from './copies.js';
 import { sfx } from './audio.js';
 
 const NW = 384, NH = 240; // the notebook's own pixels
@@ -107,6 +108,7 @@ export function drawNotebook(ctx, G) {
   const v = G.nb.view;
   G.nb.tabs = null; G.nb.mapTab = null; G.nb.hits = null;
   if (v === 'own') drawOwnPage(ctx, G);
+  else if (v === 'recap') drawRecap(ctx, G);
   else if (v === 'rules') drawRules(ctx, G);
   else if (v === 'map') drawMap(ctx, G);
   else if (v === 'me') drawMePage(ctx, G);
@@ -416,6 +418,31 @@ function drawOwnPage(ctx, G) {
   T(g, 'WRITING THIS.', 218, 136, FAINT);
 }
 
+// ---- the last page: what happened, night by night. Who it took, what gave them away, who you rang.
+export function drawRecap(ctx, G) {
+  const g = ctx;
+  spread(g);
+  const name = (id) => G.neighbours[id]?.name || '???';
+  const lines = [];
+  for (const e of G.log || []) {
+    lines.push([`NIGHT ${e.night}`, RED]);
+    for (const t of e.taken) {
+      lines.push([`IT TOOK ${name(t.id)}.`, INK]);
+      if (t.tells[0]) lines.push([`  ${TELL_INFO[t.tells[0]] || t.tells[0]}`, FAINT]); // what would have given it away
+    }
+    if (!e.rang.length) lines.push(['NOBODY RANG THE BELL.', PENCIL]);
+    for (const r of e.rang) lines.push([`${r.town ? 'THE TOWN RANG' : 'I RANG'} ${name(r.id)}: ${r.copy ? 'THE COPY' : 'REAL'}.`, r.copy ? GREEN : RED]);
+  }
+  T(g, 'WHAT HAPPENED', 72, 34, INK, 2);
+  // left page under the title, then the right page from the top
+  const slots = [];
+  for (let y = 60; y <= 196; y += 12) slots.push([72, y]);
+  for (let y = 36; y <= 196; y += 12) slots.push([218, y]);
+  const shown = lines.length > slots.length ? [...lines.slice(0, slots.length - 1), ['...', FAINT]] : lines;
+  shown.forEach(([s, c], i) => T(g, s, slots[i][0], slots[i][1], c));
+  TC(g, G.touch ? 'TAP TO CLOSE' : '[ENTER]', 265, 204, PENCIL);
+}
+
 // ---- the first page: how to survive, in your own hand. Always there to read again.
 function drawRules(ctx, G) {
   const g = ctx;
@@ -427,7 +454,7 @@ function drawRules(ctx, G) {
     lines.forEach((l, i) => T(g, l, x, y + 12 + i * 12, col));
   };
   block(72, 70, '1. DUSK', ['GREET EVERY NEIGHBOUR.', 'I NOTE HOW EACH ONE LOOKS', 'AND WHERE THEY STAND.', 'BE HOME BEFORE DARK.']);
-  block(72, 142, '2. NIGHT', ['STAY INSIDE.', 'NEVER OPEN THE DOOR.', 'WIPE THE GLASS TO SEE', 'WHO IS OUT THERE.']);
+  block(72, 142, '2. NIGHT', ['STAY INSIDE. NEVER OPEN', 'THE DOOR. LOOK ALONG THE', 'LAKE: PIN THE DOOR IT', 'GOES IN AT. HIDE IF SEEN.']);
   block(218, 34, '3. MORNING', ['ONE CAME BACK AS A COPY.', 'A COPY GETS ONE THING', 'WRONG: HEIGHT, COAT, SPOT,', 'WINDOW OR WALK.', 'CHECK THEM WITH MY NOTES.']);
   block(218, 118, '4. THE BELL', ['STAND BY THE COPY. RING IT.', 'THE TOWN DROWNS WHOEVER', 'I RING AT. RING THE WRONG', 'ONE AND A REAL NEIGHBOUR', 'DROWNS.']);
 }

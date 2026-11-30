@@ -79,6 +79,8 @@ function newRun(G, seed) {
   G.rings = 0;
   G.pending = [];
   G.stats = { found: 0, wrong: 0, opened: 0, noticed: 0 };
+  G.log = []; // what happened each night, for the recap at the end
+  G.recapShown = false;
   G.t = 0;
   G.duskLen = DUSK_LEN;
   G.talk = {};
@@ -315,6 +317,7 @@ function startMorning(G) {
   G.t = 0;
   G.plan = null;
   for (const v of G.ns.victims) makeCopy(v, G.night, G.rng, G.neighbours);
+  (G.log ||= []).push({ night: G.night, taken: G.ns.victims.map((v) => ({ id: v.id, tells: [...v.tells] })), rang: [], caught: !!G.caughtNight, opened: !!G.notebookLost });
   if (G.night === 4 && G.fakeNote === null) {
     const c = reals(G).filter((n) => G.notebook[n.id]);
     if (c.length) G.fakeNote = G.rng.pick(c).id;
@@ -1002,6 +1005,7 @@ function ring(G, n, byTown = false) {
   }
   later(G, 1.4, () => {
     const wasCopy = n.state === 'copy';
+    G.log?.[G.log.length - 1]?.rang.push({ id: n.id, copy: wasCopy, town: byTown });
     if (wasCopy) {
       n.dissolve = { t: 0 };
       sfx.splash();
@@ -1261,10 +1265,11 @@ function updateEnding(G, dt, I) {
   if (G.ending === 'finale') finaleSounds(G.t, G.t + dt);
   G.t += dt;
   if (G.nb.open) {
-    if (I.pressed.has('enter') || I.pressed.has('n') || I.pressed.has('esc')) {
+    if (I.pressed.has('enter') || I.pressed.has('n') || I.pressed.has('esc') || I.click) {
       G.nb.open = false;
       sfx.page();
-      startEnding(G, 'secret');
+      if (G.nb.view === 'recap') { G.mode = 'title'; G.t = 0; G.saved = undefined; setDrone(0.4); }
+      else startEnding(G, 'secret');
     }
     return;
   }
@@ -1278,7 +1283,11 @@ function updateEnding(G, dt, I) {
   if (G.t < 1.5) return;
   if (G.ending === 'finale' && G.t < FINALE_LEN + 2) return; // it plays by itself
   if (G.ending === 'clear' && I.pressed.has('n')) { G.nb.open = true; G.nb.view = 'own'; sfx.page(); return; }
-  if (I.pressed.has('enter')) { G.mode = 'title'; G.t = 0; G.saved = undefined; setDrone(0.4); }
+  if (I.pressed.has('enter')) {
+    // before you go: one page of what happened, night by night
+    if (G.log?.length && !G.recapShown) { G.recapShown = true; G.nb.open = true; G.nb.view = 'recap'; sfx.page(); return; }
+    G.mode = 'title'; G.t = 0; G.saved = undefined; setDrone(0.4);
+  }
 }
 
 // ---------------------------------------------------------------- drawing
