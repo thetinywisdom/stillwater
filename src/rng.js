@@ -10,6 +10,8 @@ export function makeRng(seed) {
   };
   return {
     next,
+    getState: () => a, // for saving a run part way through
+    setState: (v) => { a = v >>> 0; },
     int: (lo, hi) => lo + Math.floor(next() * (hi - lo + 1)),
     pick: (arr) => arr[Math.floor(next() * arr.length)],
     chance: (p) => next() < p,

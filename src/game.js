@@ -1,4 +1,6 @@
 // Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
+import { saveRun, readSave, clearSave, applySave } from './save.js';
+import { titleArt } from './titleart.js';
 import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock, arrow, arrowAt } from './tutorial.js';
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText } from './font.js';
@@ -42,6 +44,14 @@ export function createGame(seed) {
   G.mode = 'title';
   return G;
 }
+
+// The title menu: Continue (when there's a saved run) and New game.
+function titleItems(G) {
+  if (G.saved === undefined) { G.saved = readSave(); G.menu = 0; G.sureNew = false; }
+  return G.saved ? ['continue', 'new'] : ['new'];
+}
+const PHASE_NAME = { dusk: 'DUSK', morning: 'MORNING' };
+const savedWhere = (d) => `${PHASE_NAME[d.phase]} ${d.night}`;
 
 function newRun(G, seed) {
   G.seed = seed;
@@ -150,6 +160,7 @@ function resetPositions(G) {
 // ---------------------------------------------------------------- phases
 
 function startDusk(G) {
+  saveRun(G, 'dusk');
   G.mode = 'dusk';
   G.soakedHome = null; // the page has dried out
   G.t = 0;
@@ -225,6 +236,7 @@ function planNight(G, night = G.night) {
 }
 
 function startMorning(G) {
+  saveRun(G, 'morning');
   G.mode = 'morning';
   G.t = 0;
   G.plan = null;
@@ -299,6 +311,7 @@ function endMorning(G) {
 }
 
 function startEnding(G, kind) {
+  clearSave(); // the run is over
   G.mode = 'ending';
   G.ending = kind;
   G.t = 0;
@@ -341,6 +354,11 @@ function touchInput(G, I) {
   if (hb && hb.hold) down.add(hb.key);
   const street = G.mode === 'dusk' || G.mode === 'morning';
   // who the mouse is over, for their name
+  if (G.mode === 'title' && I.hover && !G.card) {
+    const hv0 = { x: I.hover.x / 2, y: I.hover.y / 2 };
+    const k = (G.menuRects || []).findIndex((r) => hv0.x >= r.x && hv0.x < r.x + r.w && hv0.y >= r.y && hv0.y < r.y + r.h);
+    if (k >= 0 && k !== G.menu) { G.menu = k; G.sureNew = false; }
+  }
   G.hoverId = null;
   G.aim = null; // what a click would do, shown under the mouse: an arrow over a person or your door, a ring on the street
   const hv = I.hover && { x: I.hover.x / 2, y: I.hover.y / 2 };
@@ -353,7 +371,10 @@ function touchInput(G, I) {
   }
   if (c && !G.nb.open) {
     if (G.card) { if (!G.card.choices) pressed.add('enter'); }
-    else if (G.mode === 'title' || G.mode === 'ending') pressed.add('enter');
+    else if (G.mode === 'title') { // tap a menu line to pick it; with nothing saved, a tap anywhere starts
+      const k = (G.menuRects || []).findIndex((r) => c.x >= r.x && c.x < r.x + r.w && c.y >= r.y && c.y < r.y + r.h);
+      if (k >= 0) { if (G.menu !== k) G.sureNew = false; G.menu = k; pressed.add('enter'); } else if (!G.saved) pressed.add('enter');
+    } else if (G.mode === 'ending') pressed.add('enter');
     else if (G.mode === 'night') { if (G.ns.knock && G.ns.knock.t > 1.4 && c.x > VW - 22 && c.y > 34) pressed.add('e'); }
     else if (street) tapStreet(G, c, pressed);
   }
@@ -440,10 +461,30 @@ export function update(G, dt, I) {
   }
   if (G.mode === 'title' && !G.card) {
     G.t += dt;
+    const items = titleItems(G);
+    const was = G.menu;
+    if (I.pressed.has('up')) G.menu = Math.max(0, G.menu - 1);
+    if (I.pressed.has('down')) G.menu = Math.min(items.length - 1, G.menu + 1);
+    if (G.menu !== was) { G.sureNew = false; sfx.page(); }
     if (I.pressed.has('enter') || I.pressed.has('e') || I.pressed.has('space')) {
-      newRun(G, G.firstSeed ?? ((Math.random() * 1e9) | 0));
-      G.firstSeed = null;
-      startDusk(G);
+      const pick = items[G.menu];
+      if (pick === 'continue') {
+        const d = G.saved;
+        newRun(G, d.seed);
+        applySave(G, d);
+        G.saved = undefined;
+        G.firstSeed = null;
+        if (d.phase === 'dusk') startDusk(G); else startMorning(G);
+      } else if (G.saved && !G.sureNew) {
+        G.sureNew = true; // starting over loses the saved run: ask once
+      } else {
+        clearSave();
+        G.saved = undefined;
+        G.sureNew = false;
+        newRun(G, G.firstSeed ?? ((Math.random() * 1e9) | 0));
+        G.firstSeed = null;
+        startDusk(G);
+      }
     }
     return;
   }
@@ -1139,7 +1180,7 @@ function updateEnding(G, dt, I) {
   if (G.t < 1.5) return;
   if (G.ending === 'finale' && G.t < FINALE_LEN + 2) return; // it plays by itself
   if (G.ending === 'clear' && I.pressed.has('n')) { G.nb.open = true; G.nb.view = 'own'; sfx.page(); return; }
-  if (I.pressed.has('enter')) { G.mode = 'title'; G.t = 0; setDrone(0.4); }
+  if (I.pressed.has('enter')) { G.mode = 'title'; G.t = 0; G.saved = undefined; setDrone(0.4); }
 }
 
 // ---------------------------------------------------------------- drawing
@@ -2001,19 +2042,44 @@ function drawEnding(ctx, G) {
   }
 }
 
+// The menu on the title: Continue (where you stopped) and New game. The chosen line is gold
+// with a marker; the others dim. G.menuRects: where each line is, for taps and the mouse.
+function drawTitleMenu(ctx, G, cx, y, o = {}) {
+  const items = titleItems(G);
+  G.menuRects = [];
+  items.forEach((it, i) => {
+    const on = i === G.menu;
+    let t = it === 'continue' ? `CONTINUE  ${savedWhere(G.saved)}` : G.sureNew && on ? say2(G, 'SURE? PRESS AGAIN', 'SURE? TAP AGAIN') : 'NEW GAME';
+    if (!G.saved && !G.touch) t = 'PRESS ENTER';
+    if (!G.saved && G.touch) t = 'TAP TO START';
+    const w = textWidth(t), x = Math.round(cx - w / 2), ly = y + i * 9;
+    const blink = !G.saved && Math.floor(G.time * 1.5) % 2 === 0;
+    if (!blink) drawText(ctx, t, x, ly, on ? (o.gold || '#e8c860') : (o.dim || '#7a8aa0'));
+    if (on && G.saved) drawText(ctx, '>', x - 7, ly, o.gold || '#e8c860');
+    G.menuRects.push({ x: x - 8, y: ly - 2, w: w + 16, h: 9 });
+  });
+}
+
 function drawTitle(ctx, G) {
-  G.camX = Math.round((WORLD_W - VW) / 2 + Math.sin(G.time * 0.05) * ((WORLD_W - VW) / 2 - 10));
-  const o = { mood: 'rgb(130,120,150)', light: 0.35, tint: 'dusk', dark: 0.4, lamp: 1, fog: 1.6, windows: windowsFor(G, 1, 'morning') };
-  drawStreetScene(ctx, G, { ...o, drawPlayer: false });
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  ctx.fillRect(0, 14, VW, 48);
-  drawTextCentered(ctx, 'STILLWATER', VW / 2, 19, '#d8e0dc', 3);
-  drawTextCentered(ctx, 'EIGHT NEIGHBOURS. FIVE NIGHTS.', VW / 2, 40, '#a8b4b0');
-  drawTextCentered(ctx, 'SOMETHING COMES UP FROM THE LAKE.', VW / 2, 47, '#a8b4b0');
-  if (Math.floor(G.time * 1.5) % 2) drawTextCentered(ctx, say2(G, 'PRESS ENTER', 'TAP TO START'), VW / 2, 55, '#e0d0a0');
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(0, VH - 9, VW, 9);
-  drawTextCentered(ctx, say2(G, '[V] SOUND ON/OFF  [H] HELP  HEADPHONES', 'BEST WITH HEADPHONES'), VW / 2, VH - 7, '#7a8480');
+  // the tape's cover, as if played off the tape
+  ctx.save();
+  ctx.scale(0.5, 0.5);
+  ctx.drawImage(titleArt(), 0, 0);
+  ctx.restore();
+  drawTextCentered(ctx, 'EIGHT NEIGHBOURS.', 52, 64, '#7a8aa0');
+  drawTextCentered(ctx, 'FIVE NIGHTS.', 52, 70, '#7a8aa0');
+  drawTitleMenu(ctx, G, 52, 83);
+  drawTextCentered(ctx, say2(G, '[ENTER] GO   [V] SOUND   [H] HELP', 'BEST WITH HEADPHONES'), VW / 2, VH - 7, '#4a5464');
+  drawText(ctx, 'PLAY', 6, 5, '#7ad07a');
+  ctx.save();
+  ctx.scale(0.5, 0.5);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  for (let y = 0; y < VH * 2; y += 2) ctx.fillRect(0, y, VW * 2, 1); // scanlines
+  const ty = Math.floor((G.time * 9) % (VH * 2 + 40)) - 20; // the tracking band, drifting down
+  for (let x = 0; x < VW * 2; x++) if (Math.random() < 0.5) { ctx.fillStyle = `rgba(220,230,240,${(Math.random() * 0.25).toFixed(2)})`; ctx.fillRect(x, ty + Math.floor(Math.random() * 6), 1, 1); }
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  ctx.fillRect(0, 0, VW * 2, VH * 2);
+  ctx.restore();
 }
 
 // For testing from the console: stillwaterDebug.ending('clear') etc.
