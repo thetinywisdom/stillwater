@@ -385,7 +385,7 @@ function tapStreet(G, c, pressed) {
   if (best) {
     if (nearest(G) === best) { pressed.add('e'); return; }
     const side = wdx(P.x, best.x) >= 0 ? 6 : -6;
-    G.go = { mode: G.mode, x: wrapX(best.x + side), y: FOOT, act: 'e', face: side > 0 ? 'left' : 'right' };
+    G.go = { mode: G.mode, x: wrapX(best.x + side), y: FOOT, act: 'e', face: side > 0 ? 'left' : 'right', who: best.id };
     return;
   }
   const hx = wdx(wx, houseX(0));
@@ -542,6 +542,12 @@ function updateWorld(G, dt, I) {
     if (A && A.phase !== 'back' && (n === A.a || n === A.b)) continue;
     if (A && A.phase === 'back' && n === A.a) continue;
     const wasX = n.x;
+    // whoever you point at, or are walking over to, stops and turns to you
+    if (n.id === G.hoverId || (G.go && G.go.who === n.id)) {
+      n.moving = false;
+      if (!n.tells.has('still')) n.facing = wdx(P.x, n.x) >= 0 ? 'right' : 'left';
+      continue;
+    }
     updateNeighbour(n, { dt, t: G.t, playerX: P.x, camX: G.camX, stare, rng: G.rng });
     if (n.tells.has('wet')) wetFx(G, n, dt, wasX);
   }
@@ -677,7 +683,7 @@ function updateArgue(G, dt) {
     const d = wdx(b.x + side, a.x);
     a.facing = d > 0 ? 'right' : 'left';
     if (Math.abs(d) < 1) { A.phase = 'talk'; a.moving = false; }
-    else { a.x = wrapX(a.x + Math.sign(d) * Math.min(Math.abs(d), 22 * dt)); a.moving = true; a.walkT += dt; }
+    else { a.x = wrapX(a.x + Math.sign(d) * Math.min(Math.abs(d), 15 * dt)); a.moving = true; a.walkT += dt * 0.75; }
     b.moving = false;
     return;
   }

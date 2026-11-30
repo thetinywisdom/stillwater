@@ -189,7 +189,7 @@ export function updateNeighbour(n, c) {
   } else if (o.paces) {
     if (n.pause > 0) n.pause -= c.dt;
     else {
-      n.x += n.dir * 7 * c.dt;
+      n.x += n.dir * 5 * c.dt;
       n.moving = true;
       if (Math.abs(n.x - o.spotX) > 7) {
         n.x = o.spotX + Math.sign(n.x - o.spotX) * 7;
@@ -200,7 +200,7 @@ export function updateNeighbour(n, c) {
     n.facing = side(n.dir);
   } else if (Math.abs(n.x - o.spotX) > 1) {
     n.dir = Math.sign(o.spotX - n.x);
-    n.x += n.dir * 10 * c.dt;
+    n.x += n.dir * 7 * c.dt;
     n.moving = true;
     n.facing = side(n.dir);
   } else {
@@ -213,7 +213,7 @@ export function updateNeighbour(n, c) {
     }
   }
   if (n.tells.has('facesYou') || c.stare) n.facing = side(wdx(c.playerX, n.x) >= 0 ? 1 : -1);
-  if (n.moving) n.walkT += c.dt;
+  if (n.moving) n.walkT += c.dt * 0.6; // an unhurried step: slower legs than yours
 }
 
 export function drawNeighbour(ctx, n, camX, t, talking = false) {
