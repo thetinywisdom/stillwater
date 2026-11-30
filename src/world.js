@@ -243,6 +243,8 @@ export function paintStreet(cols) {
   }
 }
 
+const MY_HOUSE = 26; // a small house with a lamp by the door
+
 export function buildStreet(rng) {
   STREET = [];
   let x = 6;
@@ -259,6 +261,8 @@ export function buildStreet(rng) {
       sp = null;
     }
     if (!sp) sp = makeSprite('house', 2);
+    // your house is always the same one: the ending is staged at its door
+    if (i === 0) { type = 'house'; seed = MY_HOUSE; sp = makeSprite(type, seed); }
     const L = sp.wins[0];
     const R = sp.wins[sp.wins.length - 1];
     STREET.push({ type, seed, x, w: sp.w + 4, h: sp.h, sprite: sp.canvas, wins: sp.wins, door: sp.door, L, R });

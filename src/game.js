@@ -185,6 +185,7 @@ function startDusk(G) {
   if (back.length) {
     lines.unshift(`${back.map((n) => n.name).join(' AND ')} CAME BACK UP FROM THE LAKE.`, 'ASK WHAT THEY SAW DOWN THERE.', '');
   }
+  if (G.night === NIGHTS) lines.push('THE LAST NIGHT. IT WILL TAKE MORE.');
   if (G.night === 1) {
     const P = doorX(0) + 6;
     startTutorial(G, living(G).slice().sort((a, b) => Math.abs(wdx(a.x, P)) - Math.abs(wdx(b.x, P)))[0]);
@@ -227,10 +228,13 @@ function startNight(G) {
 
 // Decide tonight ahead of time, so a neighbour can have heard a rumour about it.
 // The lake takes one; every copy already in town takes one more (from night 2).
+// The last night it takes at least three, so the last morning is the hardest.
 function planNight(G, night = G.night) {
   const rng = G.rng;
   const pool = rng.shuffle(reals(G));
-  const count = Math.min(pool.length, 1 + (night >= 2 ? copies(G).length : 0));
+  let count = 1 + (night >= 2 ? copies(G).length : 0);
+  if (night === NIGHTS) count = Math.max(3, count); // the last night it takes at least three
+  count = Math.min(pool.length, count);
   G.plan = { night, victims: pool.slice(0, count).map((n) => n.id), knock: night >= 2 && rng.chance(0.45) };
   return G.plan;
 }
@@ -998,9 +1002,14 @@ function updateNight(G, dt, I) {
     else if (S.down && I.pressed.has('up')) { S.down = false; sfx.page(); }
   }
   if (S.visit) return updateVisit(G, dt, I);
-  if (S.scare && S.scare.t !== undefined) {
-    S.scare.t += dt;
-    if (S.scare.t > 0.9) S.scare = null;
+  // night 5: the lamp dies, and something presses its face to your glass
+  if (S.scare) {
+    const sc = S.scare;
+    sc.t += dt;
+    S.freeze = Math.max(S.freeze, 0.1); // the night holds still while it's there
+    if (!sc.hit && sc.t > SCARE.hit) { sc.hit = true; sfx.scare(); sfx.slam(); setDrone(0.9, 0.2); }
+    if (sc.hit && S.down) sc.hid = true; // get down, and when you look again it's gone
+    if ((sc.hid && !S.down) || sc.t > SCARE.hit + 8) { S.scare = null; S.freeze = 0; }
   }
   // knocking
   if (S.knock) {
@@ -1027,10 +1036,10 @@ function updateNight(G, dt, I) {
     setDrone(0, 0.6); // silence first
     return;
   }
-  if (G.night === NIGHTS && !S.scared && S.p >= 0.47) {
+  if (G.night === NIGHTS && !S.scared && S.p >= 0.47 && !S.noticed) {
     S.scared = true;
     S.scare = { t: 0 };
-    sfx.sting();
+    setDrone(0, 0.25); // everything goes quiet
   }
   // the moment it turned to look at you is over: now it comes to your window
   if (S.noticed && S.freeze <= 0 && !S.gone) {
@@ -1049,7 +1058,7 @@ function updateNight(G, dt, I) {
   } else S.fogAmt = Math.min(0.8, S.fogAmt + dt * 0.03);
   // the thing notices you if you wipe while it's in view
   const fig = figure(S);
-  if (fig && fig.visible && wiping && S.fogAmt < 0.5 && !S.noticed) {
+  if (fig && fig.visible && wiping && S.fogAmt < 0.5 && !S.noticed && !S.scare) {
     S.wipeSeen += dt;
     if (S.wipeSeen > 0.7) {
       S.noticed = true;
@@ -1735,22 +1744,7 @@ function drawWindowView(ctx, G) {
   }
   G.camX = savedCam;
   ctx.restore();
-  // night 5: you, at your own window
-  if (S.scare) {
-    const k = S.scare.t;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(WX, WY, WW, WH);
-    ctx.clip();
-    ctx.translate(Math.round(VW / 2) - 10, VH + 6);
-    ctx.scale(5, 5);
-    ctx.globalAlpha = Math.min(1, k * 6);
-    drawCharacter(ctx, { ...PLAYER_LOOK, body: '#141a30', skin: '#7a7c86', hair: '#20242c', legs: '#0c0c14', size: 'tall', x: 0, y: 0, facing: 'down' }, 0);
-    ctx.fillStyle = '#6ea0b4';
-    ctx.fillRect(2, -10 + ((k * 12) % 6), 0.2, 0.6);
-    ctx.globalAlpha = 1;
-    ctx.restore();
-  }
+  if (S.scare) drawGlassFace(ctx, G, S.scare.t);
   // frame
   const midX = WX + Math.round(WW / 2), midY = WY + Math.round(WH / 2);
   ctx.fillStyle = '#3a2c22';
@@ -1934,6 +1928,76 @@ function drawDoorway(ctx, G) {
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.fillRect(0, 0, 30, VH);
   ctx.fillRect(VW - 30, 0, 30, VH);
+}
+
+// Night 5: the lamp dies, the glass goes black, two pale points... then the lamp snaps back on
+// and a face is pressed flat to your window.
+const SCARE = { dark: 0.5, eyes: 1.9, hit: 2.7 };
+const GLASS_FACE = [
+  '......ssssssss......',
+  '....ssSSSSSSSSss....',
+  '...sSSSSSSSSSSSSs...',
+  '..sSSPPSSSSSSPPSSs..',
+  '..sSPPPSSSSSSPPPSs..',
+  '.sSSSSSSSSSSSSSSSSs.',
+  '.sSSEEEESSSSEEEESSs.',
+  '.sSEEEEEESSEEEEEESs.',
+  '.sSEEEWEESSEEWEEESs.',
+  '.sSSEEEESSSSEEEESSs.',
+  '.sSSSsEsSSSSsEsSSSs.',
+  '.sSSSSsSSSSSSsSSSSs.',
+  '.sSSSSSSSssSSSSSSSs.',
+  '.sSSSSSSSssSSSSSSSs.',
+  '.sSSSSSSSSSSSSSSSSs.',
+  '.sSSSSMMMMMMMMSSSSs.',
+  '.sSSSMMMMMMMMMMSSSs.',
+  '.sSSMMMMMMMMMMMMSSs.',
+  '.sSSMMMRRRRRRMMMSSs.',
+  '.sSSMMRRRRRRRRMMSSs.',
+  '.sSSMMRRRRRRRRMMSSs.',
+  '..sSMMMRRRRRRMMMSs..',
+  '..sSSMMMMMMMMMMSSs..',
+  '...sSSMMMMMMMMSSs...',
+  '....ssSSMMMMSSss....',
+];
+const GLASS_PAL = { s: '#7e8c86', S: '#b8c4be', P: '#e4eee8', E: '#000', W: '#f4fff8', M: '#000', R: '#2a0604' };
+function drawGlassFace(ctx, G, k) {
+  const cx = WX + Math.round(WW / 2);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(WX, WY, WW, WH); ctx.clip();
+  if (k < SCARE.hit) {
+    // the lamp stutters and dies
+    let d = Math.min(1, k / SCARE.dark) * 0.9;
+    if (k < SCARE.dark && Math.floor(k * 22) % 3 === 0) d = 0.15;
+    ctx.fillStyle = `rgba(0,0,0,${d.toFixed(2)})`;
+    ctx.fillRect(WX, WY, WW, WH);
+    if (k > SCARE.eyes) { // two pale points, close to the glass
+      ctx.fillStyle = '#c8d4cc';
+      ctx.fillRect(cx - 30 + 6 * 3 + 1, 10 + 8 * 3 + 1, 1, 1); // where its eyes will be
+      ctx.fillRect(cx - 30 + 13 * 3 + 1, 10 + 8 * 3 + 1, 1, 1);
+    }
+  } else {
+    const u = k - SCARE.hit;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(WX, WY, WW, WH);
+    const sh = u < 0.35 ? Math.round((Math.random() - 0.5) * 4) : 0;
+    // its breath fogs the glass around the mouth
+    const br = 0.1 + 0.05 * Math.sin(u * 3);
+    for (const [rx, ry, a] of [[30, 15, br], [24, 12, br + 0.04]]) {
+      ctx.fillStyle = `rgba(170,180,190,${a.toFixed(2)})`;
+      for (let y = -ry; y < ry; y++) { const w = Math.round(rx * Math.sqrt(1 - (y / ry) ** 2)); ctx.fillRect(cx - w, 80 + y, w * 2, 1); }
+    }
+    GLASS_FACE.forEach((row, j) => {
+      for (let i = 0; i < row.length; i++) {
+        const c = GLASS_PAL[row[i]];
+        if (!c) continue;
+        ctx.fillStyle = c;
+        ctx.fillRect(cx - 30 + i * 3 + sh, 10 + j * 3 + (sh >> 1), 3, 3);
+      }
+    });
+    if (u < 0.07) { ctx.fillStyle = 'rgba(232,224,216,0.85)'; ctx.fillRect(WX, WY, WW, WH); } // the flash as it hits
+  }
+  ctx.restore();
 }
 
 // The jump scare: its pale blank face rushes at you, mouth tearing open, tentacles everywhere.
