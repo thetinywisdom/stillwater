@@ -76,7 +76,9 @@ export function updateNotebook(G, I) {
     if (I.pressed.has('enter') || I.pressed.has('e') || I.pressed.has('space')) { nb.view = 'page'; nb.near = null; turn(); }
     if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
-    for (const [home, r] of nb.hits || []) if (hit(r)) { nb.home = home; nb.view = 'page'; nb.near = null; turn(); }
+    for (const [home, r] of nb.hits || []) if (hit(r)) { if (home) nb.home = home; nb.view = home ? 'page' : 'me'; nb.near = null; turn(); }
+  } else if (nb.view === 'me') {
+    if (I.pressed.has('esc') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
   } else if (nb.view === 'page') {
     const prev = I.pressed.has('left') || (nb.tabs && hit(nb.tabs[0]));
     const next = I.pressed.has('right') || (nb.tabs && hit(nb.tabs[1]));
@@ -104,7 +106,8 @@ export function drawNotebook(ctx, G) {
   if (v === 'own') drawOwnPage(ctx, G);
   else if (v === 'rules') drawRules(ctx, G);
   else if (v === 'map') drawMap(ctx, G);
-  else if (G.notebookLost) drawSoaked(ctx, G);
+  else if (v === 'me') drawMePage(ctx, G);
+  else if (G.notebookLost || (v === 'page' && G.soakedHome === G.nb.home)) drawSoaked(ctx, G);
   else if (v === 'talk') drawTalkPage(ctx, G);
   else drawPage(ctx, G);
   ctx.restore();
@@ -255,6 +258,25 @@ function drawPage(ctx, G) {
   const prev = ns.find((m) => m.home === ring(n.home, -1)), next = ns.find((m) => m.home === ring(n.home, 1));
   const pn = G.notebook[prev.id] ? prev.name : `NO.${prev.home}`, nn = G.notebook[next.id] ? next.name : `NO.${next.home}`;
   G.nb.tabs = [tab(g, `< ${pn}`, 40, 100, true), tab(g, `${nn} >`, 344, 100, false)];
+  G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
+}
+
+// Your own page, from the first night. If it ever had you at the window, the photo is not
+// quite the one you took: you stand a little over the line. Nothing on the page says so.
+function drawMePage(ctx, G) {
+  const g = ctx;
+  spread(g);
+  T(g, 'MY HOUSE', 72, 34, FAINT);
+  T(g, 'ME', 72, 42, INK, 2);
+  const look = { ...PLAYER_LOOK, size: G.player.h > 15 ? 'tall' : undefined };
+  linePhoto(g, 84, 74, look, 15, 4, true, '15 TALL');
+  if (G.youChanged) T(g, String(G.player.h), 74, 74 + 3 + 21 * 4 - 1 - G.player.h * 4 - 2, WEIRD);
+  T(g, 'DUSK 1', 218, 34, FAINT);
+  R(g, 218, 45, 9, 7, INK); R(g, 219, 46, 7, 5, PLAYER_LOOK.body); T(g, 'COAT', 230, 46, INK);
+  T(g, 'STANDS AT MY DOOR', 218, 58, INK);
+  T(g, 'KEEPS THIS BOOK', 218, 70, INK);
+  T(g, 'WATCHES FROM THE WINDOW', 218, 82, INK);
+  R(g, 218, 94, 110, 1, '#b8ac90');
   G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
 }
 
@@ -534,12 +556,12 @@ function drawMap(ctx, G) {
     if (n && n.state === 'gone') R(g, hx + 3, hy + 3, IW, IH, 'rgba(30,30,36,0.55)'); // nobody home now
     const lab = i === 0 ? 'ME' : String(i);
     TC(g, lab, hx + PW / 2, hy + PH - 7, i === 0 ? RED : INK);
-    if (!i) { R(g, hx + PW / 2 - 4, hy - 2, 9, 4, 'rgba(230,220,170,0.8)'); continue; }
+    if (!i) { R(g, hx + PW / 2 - 4, hy - 2, 9, 4, 'rgba(230,220,170,0.8)'); hits.push([0, [hx, hy, PW, PH]]); continue; }
     // their photo beside it, on the lake side, clipped on
     const fx = hx + (inward > 0 ? PW - 4 : -PW + 4), fy = hy + 3;
     frame(g, fx, fy, PW, PH);
     const e = G.notebook[n.id];
-    if (e && !G.notebookLost) g.drawImage(facePic(e.look, IW, IH), fx + 3, fy + 3);
+    if (e && !G.notebookLost && G.soakedHome !== i) g.drawImage(facePic(e.look, IW, IH), fx + 3, fy + 3);
     else { R(g, fx + 3, fy + 3, IW, IH, '#d8d2c2'); TC(g, '?', fx + PW / 2, fy + 10, FAINT); }
     if (n.state === 'gone') R(g, fx + 3, fy + 3, IW, IH, 'rgba(30,30,36,0.45)');
     const name = e ? e.name : '???';

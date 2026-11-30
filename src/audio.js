@@ -157,6 +157,8 @@ export const sfx = {
   knock1(vol = 1) { if (!ac) return; const t = ac.currentTime; noise(t, 0.12, 'lowpass', 180, 0.6 * vol); tone(t, 90, 0.15, 0.4 * vol, 'sine', 50); },
   // a pencil scratch, for writing that writes itself
   scratch() { if (ac) noise(ac.currentTime, 0.03 + Math.random() * 0.03, 'bandpass', 3200 + Math.random() * 1500, 0.025, 3); },
+  // a door latch lifting, softly
+  latch() { if (!ac) return; const t = ac.currentTime; noise(t, 0.05, 'bandpass', 1100, 0.18, 1.5); noise(t + 0.06, 0.03, 'bandpass', 800, 0.08, 2); },
   // a book slammed shut
   slam() { if (!ac) return; const t = ac.currentTime; noise(t, 0.18, 'lowpass', 400, 0.5); tone(t, 70, 0.3, 0.3, 'sine', 40); },
   // something wet dragging across the floor, getting louder

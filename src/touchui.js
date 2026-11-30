@@ -48,7 +48,8 @@ export function touchButtons(G) {
     left.push({ ic: 'book', label: 'NOTEBOOK', key: 'n' });
     left.push({ ic: 'map', label: 'MAP', key: 'map' });
   }
-  if (G.mode !== 'ending' && !G.card && !nb) {
+  const scene = G.mode === 'night' && G.ns && (G.ns.caught || G.ns.opened || G.ns.black); // nothing over a scare
+  if (G.mode !== 'ending' && !G.card && !nb && !scene) {
     right.push({ ic: isMuted() ? 'mute' : 'sound', key: 'sound' });
     right.push({ ic: 'help', key: 'h' });
   }
@@ -62,9 +63,13 @@ export function touchButtons(G) {
       else if (G.quiet) acts.push({ ic: 'door', label: 'GO HOME', key: 'enter', act: true });
     }
     if (G.tut && G.tut.step < 9 && !G.confirm && !acts.length && G.mode !== 'night') acts.push({ label: 'SKIP TIPS', key: 'esc' });
-    if (G.mode === 'night' && G.ns && !G.ns.opened && !G.confirm) {
-      if (G.ns.knock && G.ns.knock.t > 1.4) acts.push({ ic: 'door', label: 'OPEN THE DOOR', key: 'e', act: true });
-      else acts.push({ label: G.ns.waiting ? 'WAITING...' : 'HOLD TO WAIT', key: 'space', hold: true, act: true });
+    const S = G.mode === 'night' && G.ns;
+    if (S && !S.opened && !S.caught && !S.black && !G.confirm) {
+      if (S.knock && S.knock.t > 1.4) acts.push({ ic: 'door', label: 'OPEN THE DOOR', key: 'e', act: true });
+      else {
+        acts.push(S.down ? { label: 'LOOK UP', key: 'up', act: true } : { label: 'HIDE', key: 'down', act: true });
+        if (!S.visit) acts.push({ label: S.waiting ? 'WAITING...' : 'HOLD TO WAIT', key: 'space', hold: true, act: true });
+      }
     }
   }
   // a button with words needs no picture; icons are only for sound and help

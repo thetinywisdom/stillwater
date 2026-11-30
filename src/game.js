@@ -15,6 +15,7 @@ import { record, drawNotebook, openNotebook, updateNotebook } from './notebook.j
 import { drawFinale, finaleSounds, FINALE_LEN } from './finale.js';
 import { sfx, setDrone, blip } from './audio.js';
 import { touchButtons, hitButton, pressButton, drawTouchButtons } from './touchui.js';
+import { drawHiding, newVisit, visitPose, visitEnd, knocksBetween, ARRIVE } from './hiding.js';
 
 setProperNouns(NAMES); // names keep their capitals in sentence case
 import { TELL_TALK, makeMorningTalk, retort, SQUABBLES, duskLine, lakeClue, rumours, reaction } from './talk.js';
@@ -55,9 +56,11 @@ function newRun(G, seed) {
   G.nb = { open: false, view: 'map', home: 1 };
   G.bubbles = [];
   G.card = null;
-  G.toast = null;
+  G.say = null;
   G.confirm = null;
   G.parts = [];
+  G.soakedHome = null;
+  G.youChanged = 0;
   G.stareUntil = 0;
   G.fakeNote = null;
   G.notebookLost = false;
@@ -85,7 +88,26 @@ function showCard(G, title, lines, opts = {}) {
   G.card = { title, lines, start: G.time, minT: opts.minT ?? 0.8, maxT: opts.maxT ?? Infinity, onClose: opts.onClose, choices: opts.choices };
 }
 
-function toast(G, text, dur = 2.6) { G.toast = { text, until: G.time + dur }; }
+// Every thought and every bit of narration goes in one place: the bar along the top, typed
+// out a letter at a time. keep: add on to what is already there, after a pause.
+function narrate(G, text, o = {}) {
+  const prev = o.keep && G.say ? G.say : null;
+  G.say = { text: (prev ? prev.text : '') + text, base: prev ? prev.text.length : 0, shown: prev ? prev.text.length : 0, from: G.time, cps: o.cps || TYPE_CPS, dur: o.dur ?? 2.6, until: Infinity };
+}
+function toast(G, text, dur = 2.6) { narrate(G, tk(G, text), { dur }); }
+
+// Type the narration out. It waits while a card or the notebook is in the way.
+function typeNarration(G, dt) {
+  const N = G.say;
+  if (!N) return;
+  if (G.card || G.nb.open) { N.from += dt; if (N.until !== Infinity) N.until += dt; return; }
+  if (N.shown < N.text.length) {
+    const n = Math.min(N.text.length, N.base + Math.floor((G.time - N.from) * N.cps) + 1);
+    for (let i = N.shown; i < n; i++) if (/[a-z0-9]/i.test(N.text[i]) && i % 2) blip(PLAYER_VOICE);
+    N.shown = n;
+    if (n >= N.text.length) N.until = G.time + N.dur;
+  } else if (G.time > N.until) G.say = null;
+}
 
 // Speech types out a letter at a time; dur is how long it stays once typed.
 const TYPE_CPS = 28;
@@ -120,7 +142,7 @@ function resetPositions(G) {
   G.player.y = FOOT + 2;
   G.bubbles = [];
   G.confirm = null;
-  G.toast = null;
+  G.say = null;
   G.parts = G.parts.filter((p) => p.kind === 'puddle');
 }
 
@@ -128,6 +150,7 @@ function resetPositions(G) {
 
 function startDusk(G) {
   G.mode = 'dusk';
+  G.soakedHome = null; // the page has dried out
   G.t = 0;
   G.notebookLost = false;
   G.parts = [];
@@ -180,12 +203,13 @@ function startNight(G) {
     victims, camX, targetX, riseX, p: 0, fogAmt: 0.3, wipeSeen: 0, noticed: false, freeze: 0,
     knockAt: plan.knock ? 0.72 : null, knock: null, opened: null, scared: false,
     lightsOff: Array.from({ length: HOUSES }, (_, i) => 0.3 + rng.next() * 0.45), squeakT: 0, rose: false,
+    down: false, look: 1, visit: null, caught: null, black: null, gone: false,
   };
   setDrone(0.9);
   if (G.tut) return showCard(G, `NIGHT ${G.night}`, ['STAY INSIDE. DO NOT OPEN THE DOOR.']);
   showCard(G, `NIGHT ${G.night}`, [
     'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
-    '[HOLD UP] WIPE THE GLASS', '[HOLD SPACE] WAIT FOR MORNING',
+    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[HOLD SPACE] WAIT FOR MORNING']),
   ]);
 }
 
@@ -218,14 +242,35 @@ function startMorning(G) {
   G.townWarned = 0;
   G.argueAt = 8 + G.rng.next() * 8;
   G.argueAgain = true;
-  for (const n of G.neighbours) n.sulk = false;
+  for (const n of G.neighbours) { n.sulk = false; n.blameYou = false; }
+  // it caught you at the window: what that cost
+  const caught = G.caughtNight;
+  G.caughtNight = false;
+  let soaked = null;
+  if (caught) {
+    if (!G.tut) G.townAt = Math.round(TOWN_RINGS_AT * 0.5); // you slept late
+    const noted = living(G).filter((n) => G.notebook[n.id]);
+    soaked = noted.length ? G.rng.pick(noted) : null;
+    G.soakedHome = soaked ? soaked.home : null;
+    const wary = G.rng.shuffle(living(G));
+    if (wary[0]) wary[0].sulk = true;
+    if (wary[1]) wary[1].blameYou = true;
+    G.youChanged++;
+    G.player.h = 16; // and you are not quite who you were
+  }
   if (G.rings === 0) goQuiet(G);
   G.lampFail = G.night === NIGHTS ? 35 : null;
   G.lampToasted = false;
   G.resolving = false;
   setDrone(0.45);
   const c = G.rings;
-  if (G.tut) return showCard(G, `MORNING ${G.night}`, ['ONE OF THEM CAME BACK AS A COPY.', 'YOU HAVE ONE RING OF THE BELL.']);
+  const cost = caught ? ['IT KNEW WHERE YOU WERE.', 'YOU WAKE ON THE FLOOR. IT IS LATE.', ...(soaked ? [`${soaked.name}'S PAGE IS SOAKED THROUGH.`] : []), ''] : [];
+  if (G.tut) return showCard(G, `MORNING ${G.night}`, [...cost, 'ONE OF THEM CAME BACK AS A COPY.', 'YOU HAVE ONE RING OF THE BELL.']);
+  if (caught) return showCard(G, `MORNING ${G.night}`, [...cost,
+    `${c === 1 ? 'ONE OF THEM IS' : `${c} OF THEM ARE`} NOT WHO THEY WERE.`,
+    `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
+    'THE TOWN WILL RING IT SOON.', '', '[B] RING A BELL  [N] NOTEBOOK',
+  ]);
   showCard(G, `MORNING ${G.night}`, [
     `${c === 1 ? 'ONE OF THEM IS' : `${c} OF THEM ARE`} NOT WHO THEY WERE.`,
     `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
@@ -300,7 +345,7 @@ function touchInput(G, I) {
     else if (G.mode === 'night') { if (G.ns.knock && G.ns.knock.t > 1.4 && c.x > VW - 22 && c.y > 34) pressed.add('e'); }
     else if (street) tapStreet(G, c, pressed);
   }
-  if (h && !hb && G.mode === 'night' && !G.card && !G.ns.opened) down.add(inWindow(h) ? 'up' : 'space');
+  if (h && !hb && G.mode === 'night' && !G.card && !G.ns.opened && !G.ns.caught) down.add(inWindow(h) && !G.ns.down ? 'up' : 'space');
   // walking to where you tapped
   const go = G.go;
   if (go && (go.mode !== G.mode || G.card || G.nb.open || ['left', 'right', 'up', 'down'].some((k) => I.down.has(k)))) G.go = null;
@@ -347,6 +392,7 @@ export function update(G, dt, I) {
   I = touchInput(G, I);
   for (const p of G.pending.slice()) if (G.time >= p.at) { G.pending.splice(G.pending.indexOf(p), 1); p.fn(); }
   typeBubbles(G);
+  typeNarration(G, dt);
   if (G.tut && !G.card) {
     const nn = G.mode === 'dusk' || G.mode === 'morning' ? nearest(G) : null;
     updateTutorial(G, dt, { nearId: nn ? nn.id : null, esc: I.pressed.has('esc') && !G.nb.open && !G.confirm });
@@ -715,6 +761,7 @@ function replyFor(G, n) {
     if (!n.dl || n.dl.night !== G.night) n.dl = { night: G.night, text: duskLine(G, n, G.rng) };
     return n.dl.text;
   }
+  if (n.blameYou) return 'I SAW IT AT YOUR WINDOW.';
   if (n.sulk) return "I'M NOT TALKING TO YOU.";
   if (G.quiet) return (G.after && G.after[n.id]) || n.line;
   if (n.back === G.night && n.clue) return n.clue;
@@ -868,9 +915,23 @@ function updateNight(G, dt, I) {
     if (!O.creep && O.t > DOOR.open) { O.creep = true; sfx.creep(DOOR.creep - DOOR.open); }
     if (!O.drip && O.t > 1.6) { O.drip = true; sfx.drip(0.8); later(G, 0.7, () => sfx.drip(0.5)); }
     if (!O.boo && O.t > DOOR.hush) { O.boo = true; sfx.scare(); }
+    if (O.t > DOOR.end && O.caught) { S.opened = null; S.black = { t: 0 }; return; }
     if (O.t > DOOR.end) { S.opened = null; S.knock = null; S.knockAt = null; S.p = Math.max(S.p, 0.82); setDrone(0.9); }
     return;
   }
+  if (S.black) { // the floor, in the dark, until morning
+    S.black.t += dt;
+    if (S.black.t > 1.2) { G.caughtNight = true; startMorning(G); }
+    return;
+  }
+  if (S.caught) return updateCaught(G, dt);
+  S.look += Math.sign((S.down ? 0 : 1) - S.look) * Math.min(Math.abs((S.down ? 0 : 1) - S.look), dt * 3);
+  // get down under the window, or look up again
+  if (!S.knock) {
+    if (!S.down && I.pressed.has('down')) { S.down = true; sfx.page(); if (S.visit && !S.toldStay) { S.toldStay = true; narrate(G, 'STAY DOWN. WATCH THE LIGHT.', { dur: 3 }); } }
+    else if (S.down && I.pressed.has('up')) { S.down = false; sfx.page(); }
+  }
+  if (S.visit) return updateVisit(G, dt, I);
   if (S.scare && S.scare.t !== undefined) {
     S.scare.t += dt;
     if (S.scare.t > 0.9) S.scare = null;
@@ -898,6 +959,7 @@ function updateNight(G, dt, I) {
   else S.p += (dt * speed) / NIGHT_LEN;
   if (S.knockAt !== null && S.p >= S.knockAt && !S.knock) {
     S.knock = { t: 0 };
+    S.down = false; // you get up at the noise
     setDrone(0, 0.6); // silence first
     return;
   }
@@ -906,8 +968,16 @@ function updateNight(G, dt, I) {
     S.scare = { t: 0 };
     sfx.sting();
   }
+  // the moment it turned to look at you is over: now it comes to your window
+  if (S.noticed && S.freeze <= 0 && !S.gone) {
+    S.gone = true;
+    S.visit = newVisit(G.rng);
+    setDrone(0.4, 0.8);
+    sfx.creep(ARRIVE);
+    narrate(G, 'IT SAW ME. GET DOWN. [DOWN]', { dur: 3.5 });
+  }
   // glass fogs up; wipe it with UP
-  const wiping = I.down.has('up');
+  const wiping = I.down.has('up') && !S.down;
   if (wiping) {
     S.fogAmt = Math.max(0, S.fogAmt - dt * 0.9);
     S.squeakT -= dt;
@@ -921,7 +991,9 @@ function updateNight(G, dt, I) {
       S.noticed = true;
       G.stats.noticed++;
       S.freeze = 1.8;
-      S.knockAt = Math.max(S.p + 0.08, 0.8);
+      const f = figure(S);
+      S.seenX = f ? f.x - S.camX : WX + WW / 2;
+      S.seenFoot = f ? f.foot : FOOT;
       sfx.sting();
     }
   }
@@ -929,10 +1001,82 @@ function updateNight(G, dt, I) {
   if (S.p >= 1) startMorning(G);
 }
 
+// It is coming to your window, or standing at it. The night holds still until it goes.
+function updateVisit(G, dt, I) {
+  const S = G.ns, v = S.visit;
+  const t0 = v.t;
+  v.t += dt;
+  for (let i = knocksBetween(v, t0, v.t); i > 0; i--) sfx.knock1(0.55);
+  const p = visitPose(v);
+  if (p.atGlass && Math.random() < dt * 0.8) sfx.scratch();
+  if (p.atGlass && Math.random() < dt * 0.25) sfx.drip(0.4);
+  S.fogAmt = Math.min(0.8, S.fogAmt + dt * 0.03);
+  // standing in its window while it is at the glass: it sees you
+  if (p.atGlass && !S.down) {
+    S.caught = { t: 0, fromFloor: S.look < 0.5 };
+    if (!S.caught.fromFloor) S.look = 1;
+    S.fogAmt = 0.55;
+    setDrone(0.25, 0.3);
+    return;
+  }
+  if (v.t >= visitEnd(v)) { S.visit = null; setDrone(0.9, 2); }
+}
+
+// Caught: you look up and it is on the glass. Its tentacles slide off and the window is empty.
+// It didn't see you. Then it is at the door.
+const CAUGHT = { swing: 0.33, hold: 0.67, slide: 3.33, quiet: 5.2, sayAt: 1.0, pause: 0.9, sayCps: 12 };
+const P1 = "IT DIDN'T SEE ME...", P2 = ' RIGHT?';
+function caughtTimes(C) {
+  const w = C.fromFloor ? CAUGHT.swing : 0;
+  const empty = w + CAUGHT.hold + CAUGHT.slide;
+  const say = empty + CAUGHT.sayAt;
+  return { w, empty, say, say2: say + P1.length / CAUGHT.sayCps + CAUGHT.pause, door: empty + CAUGHT.quiet };
+}
+function updateCaught(G, dt) {
+  const S = G.ns, C = S.caught, T = caughtTimes(C);
+  const t0 = C.t;
+  C.t += dt;
+  const at = (x) => t0 < x && C.t >= x;
+  S.down = false;
+  S.look = Math.min(1, S.look + dt * 3);
+  S.fogAmt = 0.55;
+  if (at(T.w)) { S.visit = null; sfx.drip(0.9); }
+  if (C.t > T.w + CAUGHT.hold && C.t < T.empty && Math.random() < dt * 9) sfx.scratch(); // dragging off the glass
+  for (const k of [2.2, 2.9, 3.5]) if (at(T.w + k)) sfx.drip(0.7 - k * 0.1);
+  if (at(T.empty)) setDrone(0.12, 1.2);
+  if (at(T.say)) narrate(G, P1, { cps: CAUGHT.sayCps, dur: 99 });
+  if (at(T.say2)) narrate(G, P2, { keep: true, cps: CAUGHT.sayCps, dur: 99 });
+  if (at(T.empty + 4.2)) sfx.drip(0.5);
+  if (C.t >= T.door) {
+    G.say = null;
+    S.caught = null;
+    S.opened = { t: 0, caught: true };
+    G.stats.caught = (G.stats.caught || 0) + 1;
+    sfx.latch();
+    setDrone(0, 0.3);
+  }
+}
+
+// The tentacles on the outside of the glass as they let go: each draws back toward its root,
+// tip last, and the root slips away to the right, toward your door.
+// [root x, root y, angle, length, thickness, phase, when it goes (0..1), how long it takes]
+const GLASS_TENTS = [[60, 114, -1.9, 70, 6, 0, 0, 0.55], [96, 114, -1.45, 84, 7, 1.3, 0.1, 0.6], [128, 114, -1.2, 62, 6, 2.6, 0.22, 0.55],
+  [164, 96, -2.75, 90, 6, 3.7, 0.34, 0.6], [164, 60, 3.05, 66, 5, 4.4, 0.18, 0.5], [150, 114, -1.75, 48, 5, 5.0, 0.45, 0.5]];
+function drawGlassTentacles(ctx, t, prog) {
+  const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  ctx.globalAlpha = 0.82; // seen through misted glass
+  for (const [bx, by, ang, L, th, ph, st, du] of GLASS_TENTS) {
+    const e = ease((prog - st) / du);
+    const len = L * Math.min(1, (1 - e) * (1 + 0.05 * Math.max(0, Math.sin(t * 5.3 + ph))));
+    if (len > 1.5) tentacle(ctx, bx + e * 10, by, ang, len, t, ph, th, 1, false, undefined, true);
+  }
+  ctx.globalAlpha = 1;
+}
+
 // Where the thing from the lake is, at night progress p.
 function figure(S) {
   const p = S.p;
-  if (p < 0.15 || !S.victims.length) return null;
+  if (p < 0.15 || !S.victims.length || S.gone) return null;
   let x, foot, rising = false;
   if (p < 0.3) {
     const k = (p - 0.15) / 0.15;
@@ -1100,8 +1244,38 @@ export function draw(ctx, G) {
     if (G.nb.open) drawNotebook(ctx, G);
   }
   if (G.card) drawCard(ctx, G);
-  drawTouchButtons(ctx, G, (G.tb = touchButtons(G)), G.tbHeld);
+  if (!G.noUi) drawTouchButtons(ctx, G, (G.tb = touchButtons(G)), G.tbHeld); // noUi: for recording scenes
   if (G.tut && G.mode !== 'title' && G.mode !== 'ending') drawTutorial(ctx, G, tutorialTargets(G));
+  drawNarration(ctx, G);
+}
+
+// The bar along the top, for thoughts and narration: black, a gold edge, cream words, keys in
+// gold. It sits over the clock for a moment, the same place the tips go. Two rows if it must.
+function drawNarration(ctx, G) {
+  const N = G.say;
+  if (!N || G.card || G.nb.open || G.mode === 'title') return;
+  const rows = [];
+  let row = '';
+  for (const w of N.text.split(' ')) {
+    if (row && textWidth(row + ' ' + w) > VW - 6) { rows.push(row); row = w; } else row = row ? row + ' ' + w : w;
+  }
+  rows.push(row);
+  const h = rows.length * 7 + 2;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, VW, h);
+  ctx.fillStyle = '#e8c860';
+  ctx.fillRect(0, 0, 1, h);
+  let left = N.shown;
+  rows.forEach((r, j) => {
+    const vis = r.slice(0, Math.max(0, left));
+    left -= r.length + 1;
+    let x = 3;
+    for (const part of vis.split(/(\[[^\]]*\]?)/)) {
+      if (!part) continue;
+      drawText(ctx, part, x, 2 + j * 7, part[0] === '[' ? '#e8c860' : '#f0e0b0');
+      x += textWidth(part) + 0.5;
+    }
+  });
 }
 
 // What the tutorial's arrow should point at right now.
@@ -1166,7 +1340,6 @@ function drawHud(ctx, G) {
   if (G.nb.open) return;
   let hint = null;
   if (G.confirm) hint = G.confirm.text.replace(/\s*\[.*$/, ''); // YES/NO are buttons
-  else if (G.toast && G.time < G.toast.until) hint = tk(G, G.toast.text);
   else if (!G.touch) { // on a phone you just tap them, so these go without saying
     const n = nearest(G);
     if (n) hint = G.mode === 'morning' && G.rings > 0 ? `${n.name}  [E] GREET  [B] RING` : `${n.name}  [E] GREET`;
@@ -1312,12 +1485,25 @@ const silCanvas = () => { if (!SIL) { SIL = document.createElement('canvas'); SI
 
 function drawNight(ctx, G) {
   const S = G.ns;
-  // the room
+  if (S.black) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH); return; }
+  if (S.opened) { drawRoom(ctx); return drawDoorway(ctx, G); }
+  // up at the window, or down on the floor under it, and the swing between the two
+  const look = S.look ?? 1;
+  if (look > 0) { ctx.save(); ctx.translate(0, -Math.round((1 - look) * VH)); drawWindowView(ctx, G); ctx.restore(); }
+  if (look < 1) { ctx.save(); ctx.translate(0, Math.round(look * VH)); drawHiding(ctx, G, S.visit, G.time); ctx.restore(); }
+  drawNightHud(ctx, G);
+}
+
+function drawRoom(ctx) {
   ctx.fillStyle = '#100c0e';
   ctx.fillRect(0, 0, VW, VH);
   ctx.fillStyle = '#16110f';
   for (let y = 0; y < VH; y += 6) ctx.fillRect(0, y, VW, 1);
-  if (S.opened) return drawDoorway(ctx, G);
+}
+
+function drawWindowView(ctx, G) {
+  const S = G.ns;
+  drawRoom(ctx);
   // outside, clipped to the window
   ctx.save();
   ctx.beginPath();
@@ -1343,6 +1529,24 @@ function drawNight(ctx, G) {
   drawLights(ctx, camX, 0.62, w, S.p < 0.85 ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1, 'rgb(110,115,150)');
   drawFog(ctx, G.fog, camX, G.time * 1.5, 0.9 + G.night * 0.15, '64,72,86');
   const fig = figure(S);
+  const vis = S.visit, coming = vis && !S.caught && vis.t < ARRIVE;
+  if (coming) {
+    // it comes straight at your window, growing until it fills the glass
+    const k = Math.min(1, vis.t / ARRIVE), e = k * k;
+    const sil = silCanvas(), sg = sil.getContext('2d');
+    sg.clearRect(0, 0, VW, VH);
+    sg.globalCompositeOperation = 'source-over';
+    sg.save();
+    sg.translate(Math.round(S.seenX + (WX + WW / 2 - S.seenX) * e), Math.round(S.seenFoot + (VH + 40 - S.seenFoot) * e));
+    const sc = 1 + e * 5;
+    sg.scale(sc, sc);
+    drawThing(sg, 2, 0, 18, 0, G.time, true);
+    sg.restore();
+    sg.globalCompositeOperation = 'source-in';
+    sg.fillStyle = '#06080b';
+    sg.fillRect(0, 0, VW, VH);
+    ctx.drawImage(sil, 0, 0);
+  }
   if (fig) {
     ctx.save();
     ctx.beginPath();
@@ -1366,6 +1570,11 @@ function drawNight(ctx, G) {
   ctx.fillRect(WX, WY, WW, WH);
   ctx.fillStyle = `rgba(170,180,190,${S.fogAmt * 0.35})`;
   for (let i = 0; i < 60; i++) ctx.fillRect(WX + ((i * 53) % WW), WY + ((i * 29) % WH), 1, 1);
+  if (S.caught) {
+    const T = caughtTimes(S.caught);
+    const u = S.caught.t - T.w;
+    if (u < CAUGHT.hold + CAUGHT.slide) drawGlassTentacles(ctx, G.time, Math.max(0, (u - CAUGHT.hold) / CAUGHT.slide));
+  }
   G.camX = savedCam;
   ctx.restore();
   // night 5: you, at your own window
@@ -1395,30 +1604,35 @@ function drawNight(ctx, G) {
   ctx.fillRect(WX, midY - 1, WW, 2);
   // the door, at right
   const DX = VW - 20;
-  ctx.fillStyle = '#20160f';
-  ctx.fillRect(DX, 34, 18, VH - 34);
-  ctx.fillStyle = '#7a6a40';
-  ctx.fillRect(DX + 2, 74, 1, 2);
+  if (!G.noDoor && !S.caught) { // noDoor: the window alone, for recording scenes
+    ctx.fillStyle = '#20160f';
+    ctx.fillRect(DX, 34, 18, VH - 34);
+    ctx.fillStyle = '#7a6a40';
+    ctx.fillRect(DX + 2, 74, 1, 2);
+  }
   if (S.knock && S.knock.t > 1.4) {
     const shake = (S.knock.t % 1.8 < 0.9 && Math.floor(S.knock.t * 12) % 2) ? 1 : 0;
     ctx.fillStyle = '#2c1e14';
     ctx.fillRect(DX + shake, 34, 18, VH - 34);
     drawText(ctx, 'KNOCK', DX - 4 - (shake ? 1 : 0), 26, '#c8b8a0');
   }
-  // hud
+}
+
+function drawNightHud(ctx, G) {
+  const S = G.ns;
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, VW, 9);
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
-  let hint = say2(G, '[UP] WIPE THE GLASS', 'HOLD THE GLASS TO WIPE IT') // waiting has its button;
+  let hint = S.down ? say2(G, '[UP] LOOK UP', null) : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
   if (S.waiting) hint = 'WAITING FOR MORNING >>';
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
-  else if (S.noticed && S.freeze > 0) hint = 'IT SEES YOU.';
-  hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');
+  if (S.caught || (G.tut && G.touch && !S.knock)) hint = null; // the tips bar says it already
+  if (hint && !G.noUi) hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');
 }
 
 // One tentacle: a wobbling chain of pixel blobs from a base along a direction, thick to thin.
-function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1, floor = true, col = ['#0b1210', '#26362f']) {
+function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1, floor = true, col = ['#0b1210', '#26362f'], plain = false) {
   const step = 1;
   let x = bx, y = by, a = ang;
   for (let s = 0; s < len; s += step) {
@@ -1430,7 +1644,7 @@ function tentacle(ctx, bx, by, ang, len, t, phase, thick, wobble = 1, floor = tr
     const w = Math.max(1, Math.round(thick * near * (1 - k * 0.85)));
     ctx.fillStyle = col[0];
     ctx.fillRect(Math.round(x - w / 2), Math.round(y - w / 2), w, w);
-    if (w >= (floor ? 3 : 2)) {
+    if (!plain && w >= (floor ? 3 : 2)) { // plain: a shape against the light, no sheen
       ctx.fillStyle = col[1]; // wet sheen on the top edge
       ctx.fillRect(Math.round(x - w / 2), Math.round(y - w / 2), w, 1);
       if (Math.round(s) % 5 === 0) {
@@ -1486,7 +1700,7 @@ function drawDoorway(ctx, G) {
     // after: black, and what it cost you
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, VW, VH);
-    if (t > DOOR.lunge + 0.5) {
+    if (t > DOOR.lunge + 0.5 && !G.ns.opened.caught) {
       drawTextCentered(ctx, 'IT REACHES PAST YOU.', VW / 2, 50, '#c0b0a0');
       drawTextCentered(ctx, 'YOUR NOTEBOOK IS SOAKED.', VW / 2, 58, '#c0b0a0');
       drawTextCentered(ctx, 'THE DOOR SLAMS.', VW / 2, 66, '#8a8070');
