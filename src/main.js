@@ -91,7 +91,8 @@ const toCanvas = (ev) => {
   return { x: u * VW * HI, y: v * VH * HI };
 };
 canvas.addEventListener('pointerdown', (ev) => { input.click = toCanvas(ev); input.hold = input.click; });
-canvas.addEventListener('pointermove', (ev) => { if (input.hold) input.hold = toCanvas(ev); });
+canvas.addEventListener('pointermove', (ev) => { if (input.hold) input.hold = toCanvas(ev); input.hover = ev.pointerType === 'mouse' ? toCanvas(ev) : null; });
+canvas.addEventListener('pointerleave', () => { input.hover = null; });
 for (const t of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(t, () => { input.hold = null; });
 
 let last = performance.now();

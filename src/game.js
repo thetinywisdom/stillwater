@@ -1,7 +1,7 @@
 // Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
 import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock } from './tutorial.js';
 import { makeRng } from './rng.js';
-import { drawText, drawTextCentered, textWidth, wrap, setProperNouns } from './font.js';
+import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText } from './font.js';
 import {
   VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, buildStreet, wrapX, wdx, setRun,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
@@ -339,6 +339,9 @@ function touchInput(G, I) {
   G.tbHeld = hb || null;
   if (hb && hb.hold) down.add(hb.key);
   const street = G.mode === 'dusk' || G.mode === 'morning';
+  // who the mouse is over, for their name
+  G.hoverId = null;
+  if (street && I.hover && !G.card && !G.nb.open) { const n = personAt(G, { x: I.hover.x / 2, y: I.hover.y / 2 }); if (n) G.hoverId = n.id; }
   if (c && !G.nb.open) {
     if (G.card) { if (!G.card.choices) pressed.add('enter'); }
     else if (G.mode === 'title' || G.mode === 'ending') pressed.add('enter');
@@ -363,8 +366,8 @@ function touchInput(G, I) {
   return J;
 }
 
-function tapStreet(G, c, pressed) {
-  const P = G.player;
+// The person at a point on the screen, if any.
+function personAt(G, c) {
   const wx = wrapX(G.camX + c.x);
   let best = null, bd = 8;
   for (const n of living(G)) {
@@ -372,6 +375,13 @@ function tapStreet(G, c, pressed) {
     const d = Math.abs(wdx(n.x + 1, wx));
     if (d < bd && c.y > FOOT - observed(n).h - 5 && c.y < FOOT + 5) { bd = d; best = n; }
   }
+  return best;
+}
+
+function tapStreet(G, c, pressed) {
+  const P = G.player;
+  const wx = wrapX(G.camX + c.x);
+  const best = personAt(G, c);
   if (best) {
     if (nearest(G) === best) { pressed.add('e'); return; }
     const side = wdx(P.x, best.x) >= 0 ? 6 : -6;
@@ -1239,6 +1249,7 @@ export function draw(ctx, G) {
     }
     drawStreetScene(ctx, G, o);
     drawArgueMarks(ctx, G);
+    drawBadges(ctx, G);
     drawBubbles(ctx, G);
     drawHud(ctx, G);
     if (G.nb.open) drawNotebook(ctx, G);
@@ -1283,7 +1294,7 @@ function tutorialTargets(G) {
   const T = G.tut, k = { people: [] };
   const street = G.mode === 'dusk' || G.mode === 'morning';
   const btn = (key, top) => (G.tb || []).find((b) => b.key === key && (top === undefined || (b.y < 60) === top));
-  const onScreen = (n) => { const x = screenX(G, n.x); const top = (n.y ?? FOOT) - observed(n).h; const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until); const under = (G.bubbleRects || []).some((r) => x + 4 > r.x && x - 4 < r.x + r.w && top - 4 > r.y && top - 12 < r.y + r.h); return !talking && !under && x > 4 && x < VW - 4 ? { x, top: (n.y ?? FOOT) - observed(n).h } : null; };
+  const onScreen = (n) => { const x = screenX(G, n.x); const top = (n.y ?? FOOT) - observed(n).h; const talking = G.bubbles.some((b) => b.who === n.id && G.time >= b.from && G.time <= b.until); const under = (G.bubbleRects || []).some((r) => x + 4 > r.x && x - 4 < r.x + r.w && top - 4 > r.y && top - 12 < r.y + r.h); return !talking && !under && x > 4 && x < VW - 4 ? { x, top: (n.y ?? FOOT) - observed(n).h - 7 } : null; };
   if (street) {
     const all = living(G);
     k.met = all.filter((n) => G.notebook[n.id]).length;
@@ -1363,6 +1374,36 @@ function hintBar(ctx, G, hint, bg, col) {
   ctx.fillStyle = bg;
   ctx.fillRect(Math.round(cx - w / 2), y, w, 9);
   drawTextCentered(ctx, hint, cx, y + 2, col);
+}
+
+// Over each head, a little house with their house number in it, outlined in the colour of
+// the coat they wear (a copy's own coat, so it gives nothing away). The person you point at,
+// or stand next to, gets their name beside it. Drawn in the canvas's fine pixels.
+const BADGE = ['....#....', '...#f#...', '..#fff#..', '.#fffff#.', '#fffffff#', '#fffffff#', '#fffffff#', '#fffffff#', '#fffffff#', '#fffffff#', '#########'];
+const DIGITS = {
+  1: ['.#.', '##.', '.#.', '.#.', '###'], 2: ['##.', '..#', '.#.', '#..', '###'], 3: ['##.', '..#', '.#.', '..#', '##.'],
+  4: ['#.#', '#.#', '###', '..#', '..#'], 5: ['###', '#..', '##.', '..#', '##.'], 6: ['.##', '#..', '###', '#.#', '###'],
+  7: ['###', '..#', '.#.', '.#.', '.#.'], 8: ['###', '#.#', '###', '#.#', '###'],
+};
+function drawBadges(ctx, G) {
+  if (G.nb.open) return;
+  const near = nearest(G);
+  const named = G.hoverId !== null && G.hoverId !== undefined ? G.neighbours[G.hoverId] : near;
+  const talking = new Set(G.bubbles.filter((b) => G.time >= b.from && G.time <= b.until).map((b) => b.who));
+  ctx.save();
+  ctx.scale(0.5, 0.5);
+  for (const n of living(G)) {
+    if (n.dissolve || n.rise || talking.has(n.id)) continue;
+    const x = Math.round(screenX(G, n.x) * 2) + 3;
+    if (x < -10 || x > VW * 2 + 10) continue;
+    const coat = observed(n).look.body;
+    const X = x - 4, Y = (FOOT + Math.min(0, n.yOff || 0) - observed(n).h) * 2 - 4 - BADGE.length;
+    BADGE.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '.') return; ctx.fillStyle = ch === '#' ? coat : '#14141a'; ctx.fillRect(X + i, Y + j, 1, 1); }));
+    ctx.fillStyle = '#f0e0b0';
+    (DIGITS[n.home] || []).forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + 3 + i, Y + 4 + j, 1, 1); }));
+    if (n === named) drawTinyText(ctx, n.name, X + BADGE[0].length + 2, Y + 5, '#f0e0b0');
+  }
+  ctx.restore();
 }
 
 // An argument shows itself: angry marks over their heads, and an arrow at the edge of the
