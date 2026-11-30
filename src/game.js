@@ -1379,29 +1379,70 @@ function hintBar(ctx, G, hint, bg, col) {
 // Over each head, a little house with their house number in it, outlined in the colour of
 // the coat they wear (a copy's own coat, so it gives nothing away). The person you point at,
 // or stand next to, gets their name beside it. Drawn in the canvas's fine pixels.
-const BADGE = ['....#....', '...#f#...', '..#fff#..', '.#fffff#.', '#fffffff#', '#fffffff#', '#fffffff#', '#fffffff#', '#fffffff#', '#fffffff#', '#########'];
+const BADGE = ['..#####..', '.#######.', '#########', '#########', '#########', '#########', '#########', '.#######.', '..#####..'];
 const DIGITS = {
   1: ['.#.', '##.', '.#.', '.#.', '###'], 2: ['##.', '..#', '.#.', '#..', '###'], 3: ['##.', '..#', '.#.', '..#', '##.'],
   4: ['#.#', '#.#', '###', '..#', '..#'], 5: ['###', '#..', '##.', '..#', '##.'], 6: ['.##', '#..', '###', '#.#', '###'],
   7: ['###', '..#', '.#.', '.#.', '.#.'], 8: ['###', '#.#', '###', '#.#', '###'],
 };
+function paintBadge(ctx, n, X, Y) { // fine pixels; ctx already at half scale
+  ctx.fillStyle = observed(n).look.body;
+  BADGE.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + i, Y + j, 1, 1); }));
+  ctx.fillStyle = '#0c0c10';
+  (DIGITS[n.home] || []).forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + 3 + i, Y + 2 + j, 1, 1); }));
+}
 function drawBadges(ctx, G) {
   if (G.nb.open) return;
   const near = nearest(G);
   const named = G.hoverId !== null && G.hoverId !== undefined ? G.neighbours[G.hoverId] : near;
   const talking = new Set(G.bubbles.filter((b) => G.time >= b.from && G.time <= b.until).map((b) => b.who));
-  ctx.save();
-  ctx.scale(0.5, 0.5);
+  const BW = BADGE[0].length, BH = BADGE.length;
+  // where each badge wants to be: over the head (fine pixels)
+  const items = [];
   for (const n of living(G)) {
     if (n.dissolve || n.rise || talking.has(n.id)) continue;
     const x = Math.round(screenX(G, n.x) * 2) + 3;
-    if (x < -10 || x > VW * 2 + 10) continue;
-    const coat = observed(n).look.body;
-    const X = x - 4, Y = (FOOT + Math.min(0, n.yOff || 0) - observed(n).h) * 2 - 4 - BADGE.length;
-    BADGE.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '.') return; ctx.fillStyle = ch === '#' ? coat : '#14141a'; ctx.fillRect(X + i, Y + j, 1, 1); }));
-    ctx.fillStyle = '#f0e0b0';
-    (DIGITS[n.home] || []).forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + 3 + i, Y + 4 + j, 1, 1); }));
-    if (n === named) drawTinyText(ctx, n.name, X + BADGE[0].length + 2, Y + 5, '#f0e0b0');
+    if (x < -20 || x > VW * 2 + 20) continue;
+    items.push({ n, x, X: x - (BW >> 1), Y: (FOOT + Math.min(0, n.yOff || 0) - observed(n).h) * 2 - 4 - BH });
+  }
+  // a speech bubble in front of a badge hides it, rather than half covering it
+  for (let k = items.length - 1; k >= 0; k--) {
+    const q = items[k];
+    if ((G.bubbleRects || []).some((r) => q.X < (r.x + r.w) * 2 && q.X + BW > r.x * 2 && q.Y < (r.y + r.h + 3) * 2 && q.Y + BH > r.y * 2)) items.splice(k, 1);
+  }
+  // badges that would touch are pushed apart, side by side, centred on the group
+  {
+    for (let pass = 0; pass < 12; pass++) {
+      items.sort((a, b) => a.X - b.X);
+      let moved = false;
+      for (let k = 0; k + 1 < items.length; k++) {
+        const a = items[k], b = items[k + 1];
+        const over = a.X + BW + 1 - b.X;
+        if (over > 0 && Math.abs(a.Y - b.Y) < BH) { a.X -= Math.ceil(over / 2); b.X += Math.floor(over / 2) + (over % 2 ? 0 : 0); if (a.X + BW + 1 > b.X) b.X = a.X + BW + 1; moved = true; }
+      }
+      if (!moved) break;
+    }
+  }
+  ctx.save();
+  ctx.scale(0.5, 0.5);
+  for (const q of items) {
+    const { n, X, Y } = q;
+    ctx.fillStyle = observed(n).look.body;
+    BADGE.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + i, Y + j, 1, 1); }));
+    ctx.fillStyle = '#0c0c10';
+    (DIGITS[n.home] || []).forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(X + 3 + i, Y + 2 + j, 1, 1); }));
+  }
+  // the name: right of the badge; left if that is taken or off screen; above if both are
+  const q = items.find((t) => t.n === named);
+  if (q) {
+    const tw = q.n.name.length * 4 - 1;
+    const free = (x0) => x0 >= 1 && x0 + tw <= VW * 2 - 1 && !items.some((t) => t !== q && x0 < t.X + BW + 1 && x0 + tw + 1 > t.X && Math.abs(t.Y - q.Y) < BH);
+    let nx = q.X + BW + 2, ny = q.Y + 2;
+    if (!free(nx)) {
+      if (free(q.X - 2 - tw)) nx = q.X - 2 - tw;
+      else { nx = Math.max(1, Math.min(VW * 2 - 1 - tw, Math.round(q.X + BW / 2 - tw / 2))); ny = q.Y - 7; }
+    }
+    drawTinyText(ctx, q.n.name, nx, ny, '#f0e0b0');
   }
   ctx.restore();
 }
@@ -1412,34 +1453,21 @@ function drawArgueMarks(ctx, G) {
   const A = G.argue;
   if (!A || A.phase === 'back' || G.nb.open) return;
   const mid = screenX(G, A.a.x + wdx(A.b.x, A.a.x) / 2) + 2;
-  const top = FOOT - Math.max(observed(A.a).h, observed(A.b).h) - 6;
-  const blink = Math.floor(G.time * 4) % 2;
-  const talking = G.bubbles.some((b) => (b.who === A.a.id || b.who === A.b.id) && G.time >= b.from && G.time <= b.until);
-  if (mid > 2 && mid < VW - 2) {
-    if (talking) return; // their words say it now
-    // a little shout bubble with a red "!!" in it, bobbing
-    const y = top - 9 - (blink ? 1 : 0);
-    const bx = Math.round(mid) - 5;
-    ctx.fillStyle = '#e8e4d8';
-    ctx.fillRect(bx, y, 11, 8);
-    ctx.fillRect(bx + 4, y + 8, 2, 1);
-    ctx.fillRect(bx + 5, y + 9, 1, 1);
-    ctx.fillStyle = '#c8302a';
-    for (const dx of [3, 7]) { ctx.fillRect(bx + dx, y + 1, 1, 4); ctx.fillRect(bx + dx, y + 6, 1, 1); }
-    return;
-  }
-  // off screen: an arrow at the edge pointing the way
+  if (mid > 2 && mid < VW - 2) return; // in view: you can see them, and hear them once close
+  // off screen: an arrow at the edge pointing the way, and whose house it's by
   const right = mid >= VW - 2;
-  const ax = right ? VW - 3 : 2;
-  const ay = 58;
-  const label = `! NO.${A.b.home}`;
-  const tw = textWidth(label);
-  const bx = right ? ax - 6 - tw - 3 : ax + 6;
-  ctx.fillStyle = 'rgba(0,0,0,0.75)';
-  ctx.fillRect(bx - 2, ay - 4, tw + 4, 9);
-  drawText(ctx, label, bx, ay - 2, blink ? '#f07050' : '#f0d070');
-  ctx.fillStyle = blink ? '#f07050' : '#f0d070';
-  for (let i = 0; i < 4; i++) ctx.fillRect(right ? ax - i : ax + i, ay - 3 + i, 1, 7 - i * 2);
+  // in fine pixels: the house badge, and a small triangle in the same colour, tip outward
+  const ay = 116, coat = observed(A.b).look.body;
+  const BWD = BADGE[0].length, gap = 2, tw = 4;
+  const w = BWD + gap + tw;
+  const x0 = right ? VW * 2 - 3 - w : 3;
+  ctx.save(); ctx.scale(0.5, 0.5);
+  const tipX = right ? x0 + w - 1 : x0;
+  ctx.fillStyle = coat;
+  for (let i = 0; i < tw; i++) ctx.fillRect(right ? tipX - i : tipX + i, ay - i, 1, i * 2 + 1);
+  const bxl = right ? tipX - tw - gap - BWD + 1 : tipX + tw + gap;
+  paintBadge(ctx, A.b, bxl, ay - 4);
+  ctx.restore();
 }
 
 // Speech sits over the speaker's head and moves with them. Someone off screen keeps their
