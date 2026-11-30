@@ -76,6 +76,10 @@ function statedPal(G, n) {
 // under the lake, and they know it
 const grieving = (G, n) => n.state === 'real' && n.pal != null && ['gone', 'found'].includes(G.neighbours[n.pal].state);
 
+// today's event, if any: 'power' (no lights), 'fog' (thick fog), 'restless' (the town rings sooner)
+const ev = (G, k) => !!G.event && G.event.night === G.night && G.event.kind === k;
+const fogX = (G) => (ev(G, 'fog') ? 1.8 : 1);
+
 function newRun(G, seed) {
   G.seed = seed;
   G.rng = makeRng(seed);
@@ -212,6 +216,10 @@ function startDusk(G) {
     lines.unshift(`${back.map((n) => n.name).join(' AND ')} CAME BACK UP FROM THE LAKE.`, 'ASK WHAT THEY SAW DOWN THERE.', '');
   }
   if (G.night === NIGHTS) lines.push('THE LAST NIGHT. IT WILL TAKE MORE.');
+  // something different about today
+  G.event = G.night >= 2 && G.rng.chance(0.6) ? { night: G.night, kind: G.rng.pick(['power', 'fog', 'restless']) } : null;
+  if (ev(G, 'power')) lines.push('THE POWER IS OUT. NO LIGHTS TONIGHT.');
+  if (ev(G, 'fog')) lines.push('A THICK FOG IS COMING OFF THE LAKE.');
   if (G.night === 1) {
     const P = doorX(0) + 6;
     startTutorial(G, living(G).slice().sort((a, b) => Math.abs(wdx(a.x, P)) - Math.abs(wdx(b.x, P)))[0]);
@@ -354,7 +362,7 @@ function startMorning(G) {
   G.talk = makeMorningTalk(G, G.rng, living(G));
   G.after = null;
   G.quiet = false;
-  G.townAt = TOWN_RINGS_AT;
+  G.townAt = ev(G, 'restless') ? Math.round(TOWN_RINGS_AT * 0.6) : TOWN_RINGS_AT;
   if (G.tut) G.townAt = Infinity; // nobody rushes you while you learn
   G.townWarned = 0;
   G.argueAt = 8 + G.rng.next() * 8;
@@ -393,7 +401,7 @@ function startMorning(G) {
     `YOU HAVE ${c} RING${c === 1 ? '' : 'S'} OF THE BELL.`,
     G.notebookLost ? 'YOUR NOTEBOOK IS SOAKED THROUGH.' : 'CHECK THEM AGAINST YOUR NOTEBOOK.',
     'LISTEN. THEY WILL BLAME EACH OTHER.',
-    'TAKE TOO LONG AND THE TOWN RINGS IT.',
+    ev(G, 'restless') ? 'THE TOWN IS RESTLESS. IT WILL RING SOONER.' : 'TAKE TOO LONG AND THE TOWN RINGS IT.',
     ...(G.night === 1 ? ['HEIGHT, COAT, SPOT, WINDOW, WALK...', 'A COPY ALWAYS GETS SOMETHING WRONG.'] : []),
     '', '[B] RING A BELL  [N] NOTEBOOK',
   ]);
@@ -1330,6 +1338,7 @@ function updateEnding(G, dt, I) {
 
 function windowsFor(G, p, mode) {
   const w = Array.from({ length: HOUSES }, () => ({ L: false, R: false }));
+  if (ev(G, 'power') && mode !== 'ending') return w; // the power's out: every window dark
   if (mode === 'dusk') { w[0].L = w[0].R = p > 0.3; }
   if (mode === 'morning' || mode === 'ending') { w[0].L = true; }
   for (const n of G.neighbours) {
@@ -1440,11 +1449,11 @@ export function draw(ctx, G) {
     const p = Math.min(1, G.t / G.duskLen);
     let o;
     if (G.mode === 'dusk') {
-      o = { mood: `rgb(${Math.round(205 - p * 85)},${Math.round(178 - p * 68)},${Math.round(196 - p * 56)})`, light: 1 - p * 0.8, tint: 'dusk', dark: p * 0.5, lamp: p > 0.35 ? 1 : 0, fog: 0.5 + p * 0.6 + G.night * 0.1, windows: windowsFor(G, p, 'dusk') };
+      o = { mood: `rgb(${Math.round(205 - p * 85)},${Math.round(178 - p * 68)},${Math.round(196 - p * 56)})`, light: 1 - p * 0.8, tint: 'dusk', dark: p * 0.5, lamp: p > 0.35 && !ev(G, 'power') ? 1 : 0, fog: (0.5 + p * 0.6 + G.night * 0.1) * fogX(G), windows: windowsFor(G, p, 'dusk') };
     } else {
       const fail = G.lampFail !== null && G.t > G.lampFail;
       const flick = fail ? (G.t - G.lampFail < 1.5 ? (Math.sin(G.time * 40) > 0 ? 1 : 0) : 0) : 1;
-      o = { mood: fail ? 'rgb(120,126,146)' : 'rgb(160,166,182)', light: fail ? 0.45 : 0.65, tint: 'morning', dark: fail ? 0.32 : 0.12, lamp: 1, flick, fog: 0.6 + G.night * 0.18, windows: windowsFor(G, 1, 'morning') };
+      o = { mood: fail ? 'rgb(120,126,146)' : 'rgb(160,166,182)', light: fail ? 0.45 : 0.65, tint: 'morning', dark: fail ? 0.32 : 0.12, lamp: ev(G, 'power') ? 0 : 1, flick, fog: (0.6 + G.night * 0.18) * fogX(G), windows: windowsFor(G, 1, 'morning') };
     }
     drawStreetScene(ctx, G, o);
     drawArgueMarks(ctx, G);
@@ -1814,13 +1823,13 @@ function drawNightPiece(ctx, G, camX, w, going) {
   for (let i = 1; i < HOUSES; i++) {
     const hx = Math.round(houseX(i) - camX);
     if (hx > VW || hx + houseW(i) < -4) continue;
-    const fade = Math.min(1, Math.max(0, (Math.abs(wdx(houseX(i) + houseW(i) / 2, S.cam0 + VW / 2)) - 80) / 80));
+    const fade = Math.min(1, Math.max(0, (Math.abs(wdx(houseX(i) + houseW(i) / 2, S.cam0 + VW / 2)) - 80 / fogX(G)) / 80));
     if (fade > 0) { ctx.fillStyle = `rgba(60,64,76,${(fade * 0.95).toFixed(2)})`; ctx.fillRect(hx + 2, GROUND - 9, 5, 7); }
   }
   drawStreet(ctx, camX, 0.1);
   drawLampPosts(ctx, camX);
   drawLake(ctx, camX, G.time, 0.15);
-  drawLights(ctx, camX, 0.62, w, S.p < 0.85 ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1, 'rgb(110,115,150)');
+  drawLights(ctx, camX, 0.62, w, S.p < 0.85 && !ev(G, 'power') ? 1 : 0, S.p > 0.75 ? (Math.sin(G.time * 23) > -0.3 ? 1 : 0) : 1, 'rgb(110,115,150)');
   // the door that opens: warm light, and it goes in
   for (const o of going) {
     const a = Math.min(1, o.at.k * 4) * (1 - Math.max(0, (o.at.k - 0.75) / 0.25));
@@ -1833,7 +1842,7 @@ function drawNightPiece(ctx, G, camX, w, going) {
       ctx.fillRect(dl - 1 - i, D.bottom + 1 + i, dw + 2 + i * 2, 1);
     }
   }
-  drawFog(ctx, G.fog, camX, G.time * 1.5, 0.9 + G.night * 0.15, '64,72,86');
+  drawFog(ctx, G.fog, camX, G.time * 1.5, (0.9 + G.night * 0.15) * fogX(G), '64,72,86');
 }
 
 function drawWindowView(ctx, G) {
@@ -1848,7 +1857,7 @@ function drawWindowView(ctx, G) {
   const w = Array.from({ length: HOUSES }, () => ({ L: false, R: false }));
   for (const n of G.neighbours) {
     if (n.state !== 'real' && n.state !== 'copy') continue;
-    if (S.p < S.lightsOff[n.home]) w[n.home][observed(n).window] = true;
+    if (S.p < S.lightsOff[n.home] && !ev(G, 'power')) w[n.home][observed(n).window] = true;
   }
   const seen = thingsSeen(S);
   // the door it goes in at: lit, and that house's window flickers
@@ -1890,7 +1899,7 @@ function drawWindowView(ctx, G) {
     ctx.restore();
   }
   // the far side of the lake is lost in fog: the further round you look, the less you make out
-  const far = Math.min(1, Math.abs(wdx(S.camX, S.cam0)) / 260);
+  const far = Math.min(1, Math.abs(wdx(S.camX, S.cam0)) * fogX(G) / 260);
   if (far > 0.02) { ctx.fillStyle = `rgba(64,72,86,${(far * 0.45).toFixed(2)})`; ctx.fillRect(WX, WY, WW, WH); }
   const vis = S.visit, coming = vis && !S.caught && vis.t < ARRIVE;
   if (coming) {
