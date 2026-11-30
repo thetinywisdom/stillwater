@@ -1,5 +1,5 @@
 // Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
-import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock } from './tutorial.js';
+import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock, arrow } from './tutorial.js';
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText } from './font.js';
 import {
@@ -341,7 +341,15 @@ function touchInput(G, I) {
   const street = G.mode === 'dusk' || G.mode === 'morning';
   // who the mouse is over, for their name
   G.hoverId = null;
-  if (street && I.hover && !G.card && !G.nb.open) { const n = personAt(G, { x: I.hover.x / 2, y: I.hover.y / 2 }); if (n) G.hoverId = n.id; }
+  G.aim = null; // what a click would do, shown under the mouse: an arrow over a person or your door, a ring on the street
+  const hv = I.hover && { x: I.hover.x / 2, y: I.hover.y / 2 };
+  if (street && hv && !G.card && !G.nb.open && !G.confirm && !G.recoil && !hitButton(list, hv) && hv.y > 9) {
+    const n = personAt(G, hv);
+    const hx = wdx(wrapX(G.camX + hv.x), houseX(0));
+    if (n) { G.hoverId = n.id; G.aim = { kind: 'person', n }; }
+    else if (hx > 0 && hx < houseW(0) && hv.y < FOOT) G.aim = { kind: 'door' };
+    else G.aim = { kind: 'walk', x: hv.x, y: Math.max(GROUND + 5, Math.min(LAKE_Y - 1, hv.y)) };
+  }
   if (c && !G.nb.open) {
     if (G.card) { if (!G.card.choices) pressed.add('enter'); }
     else if (G.mode === 'title' || G.mode === 'ending') pressed.add('enter');
@@ -1256,6 +1264,7 @@ export function draw(ctx, G) {
     drawStreetScene(ctx, G, o);
     drawArgueMarks(ctx, G);
     drawBadges(ctx, G);
+    drawAim(ctx, G);
     drawBubbles(ctx, G);
     drawHud(ctx, G);
     if (G.nb.open) drawNotebook(ctx, G);
@@ -1447,6 +1456,32 @@ function drawBadges(ctx, G) {
     drawTinyText(ctx, q.n.name, nx, q.Y - 7, '#f0e0b0');
   }
   ctx.restore();
+}
+
+// Under the mouse, what a click would do: the gold arrow over a person (above their name
+// once you know it) or over your door, and a dashed ring where you would walk to.
+function drawAim(ctx, G) {
+  const A = G.aim;
+  if (!A || G.nb.open || G.card) return;
+  const bob = Math.round(Math.abs(Math.sin(G.time * 4)) * 2);
+  if (A.kind === 'person') {
+    const n = A.n;
+    if (G.tut && G.tut.target === n.id && G.tut.step <= 2) return; // the tutorial already points at them
+    const top = (n.y ?? FOOT) + Math.min(0, n.yOff || 0) - observed(n).h;
+    arrow(ctx, screenX(G, n.x) + 2, top - (G.notebook[n.id] ? 16 : 8) - bob, 'down');
+  } else if (A.kind === 'door') {
+    const x = screenX(G, doorX(0));
+    if (x > 4 && x < VW - 4) arrow(ctx, x, FOOT - 32 - bob, 'down');
+  } else {
+    ctx.save();
+    ctx.globalAlpha = 0.8;
+    ctx.strokeStyle = '#e8c860';
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath();
+    ctx.ellipse(Math.round(A.x) + 0.5, Math.round(A.y) + 0.5, 6, 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 // An argument shows itself: angry marks over their heads, and an arrow at the edge of the

@@ -56,8 +56,8 @@ function line(G, k) {
   const T = G.tut, t = G.touch;
   const who = G.neighbours[T.target]?.name || 'THEM';
   switch (T.step) {
-    case 1: return ['WALK TO SOMEONE', t ? 'TAP THE STREET' : '[ARROWS]'];
-    case 2: return ['GREET THEM', t ? 'TAP THEM' : '[E]'];
+    case 1: return ['WALK TO SOMEONE', t ? 'TAP THE STREET' : '[ARROWS] OR CLICK'];
+    case 2: return ['GREET THEM', t ? 'TAP THEM' : '[E] OR CLICK THEM'];
     case 3: return [`${who} NOTED. OPEN NOTEBOOK`, t ? 'TAP NOTEBOOK' : '[N]'];
     case 4: return ['READ, THEN CLOSE IT', t ? 'TAP CLOSE' : '[N]'];
     case 5: return k.unmet ? [`GREET EVERYONE ${k.met}/${k.met + k.unmet}`, t ? 'TAP THEM' : '[E]'] : ['GO HOME FOR THE NIGHT', t ? 'TAP YOUR DOOR' : '[E]'];
@@ -98,7 +98,7 @@ export function drawTutorial(ctx, G, k) {
 }
 
 // A 7-wide gold arrowhead with a dark edge, tip at (x, y+4) pointing down, or (x, y) up.
-function arrow(ctx, x, y, dir) {
+export function arrow(ctx, x, y, dir) {
   x = Math.round(x); y = Math.round(y);
   const rows = [7, 5, 3, 1];
   const order = dir === 'down' ? rows : rows.slice().reverse();
