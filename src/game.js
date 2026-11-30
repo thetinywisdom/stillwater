@@ -53,6 +53,29 @@ function titleItems(G) {
 const PHASE_NAME = { dusk: 'DUSK', morning: 'MORNING' };
 const savedWhere = (d) => `${PHASE_NAME[d.phase]} ${d.night}`;
 
+// Three pairs on the street know each other. A copy wears the face but doesn't know who its people are.
+const RELS = ['COUSIN', 'OLD FRIEND', 'PARTNER', 'SIBLING'];
+function pairUp(G) {
+  const ids = G.rng.shuffle(G.neighbours.map((n) => n.id));
+  for (let k = 0; k < 3; k++) {
+    const a = G.neighbours[ids[k * 2]], b = G.neighbours[ids[k * 2 + 1]];
+    a.pal = b.id; b.pal = a.id;
+    a.rel = b.rel = G.rng.pick(RELS);
+  }
+}
+// who someone says their person is: the real one, or for a copy, somebody else
+function statedPal(G, n) {
+  if (n.pal == null) return null;
+  if (n.state !== 'copy') return n.pal;
+  if (n.fakePal == null) {
+    const others = G.neighbours.filter((m) => m.id !== n.id && m.id !== n.pal);
+    n.fakePal = others[(n.id * 7 + G.night) % others.length].id;
+  }
+  return n.fakePal;
+}
+// under the lake, and they know it
+const grieving = (G, n) => n.state === 'real' && n.pal != null && ['gone', 'found'].includes(G.neighbours[n.pal].state);
+
 function newRun(G, seed) {
   G.seed = seed;
   G.rng = makeRng(seed);
@@ -62,6 +85,7 @@ function newRun(G, seed) {
   { const cols = []; for (const n of G.neighbours) cols[n.home] = n.look.body; paintStreet(cols); } // each house in its owner's colour
   G.notebook = {};
   G.fog = makeFog(G.rng);
+  pairUp(G);
   G.player = { x: doorX(0), y: FOOT + 2, facing: 'right', moving: false, walkT: 0, stepAcc: 0, h: 15 };
   G.camX = 0;
   G.nb = { open: false, view: 'map', home: 1 };
@@ -302,7 +326,10 @@ const nearVol = (S, x) => Math.max(0.1, 1 - Math.abs(ringScreen(x, S.cam0) - VW 
 // The last night it takes at least three, so the last morning is the hardest.
 function planNight(G, night = G.night) {
   const rng = G.rng;
-  const pool = rng.shuffle(reals(G));
+  let pool = rng.shuffle(reals(G));
+  // someone grieving their person goes down to the water at night
+  const sad = pool.filter((n) => grieving(G, n) && rng.chance(0.6));
+  pool = [...sad, ...pool.filter((n) => !sad.includes(n))];
   let count = 1 + (night >= 2 ? copies(G).length : 0);
   if (night === NIGHTS) count = Math.max(3, count); // the last night it takes at least three
   count = Math.min(pool.length, count);
@@ -893,7 +920,15 @@ function greet(G, n, words) {
   say(G, n.id, reply, 0.7, 3);
   if (n.tells.has('echo')) later(G, 0.7, () => sfx.drip(0.6));
   if (G.mode === 'dusk' && !G.notebookLost) {
-    if (record(G.notebook, n, observed(n), G.night)) later(G, 1.2, () => { toast(G, `${n.name} NOTED IN YOUR BOOK. [N]`); sfx.page(); });
+    if (record(G.notebook, n, observed(n), G.night)) {
+      later(G, 1.2, () => { toast(G, `${n.name} NOTED IN YOUR BOOK. [N]`); sfx.page(); });
+      const p = statedPal(G, n);
+      if (p != null) {
+        const pal = G.neighbours[p];
+        Object.assign(G.notebook[n.id], { pal: p, rel: n.rel });
+        say(G, n.id, `${pal.name} AT NO.${pal.home} IS MY ${n.rel}.`, 3.9, 2.8);
+      }
+    }
   }
 }
 
@@ -1027,7 +1062,8 @@ function ring(G, n, byTown = false) {
       later(G, GRAB.reach, () => { sfx.scream(n.voice); say(G, n.id, 'HELP ME!', 0, 1.1); });
       later(G, GRAB.reach + 1.6, () => { sfx.scream(n.voice * 1.1, 1.2); say(G, n.id, 'PLEASE! SOMEBODY!', 0, 0.9); });
       // whoever lived nearest won't forgive you today
-      const friend = living(G).filter((m) => m.state === 'real').sort((a, b) => Math.abs(a.home - n.home) - Math.abs(b.home - n.home))[0];
+      const pal = n.pal != null && G.neighbours[n.pal].state === 'real' ? G.neighbours[n.pal] : null;
+      const friend = pal || living(G).filter((m) => m.state === 'real').sort((a, b) => Math.abs(a.home - n.home) - Math.abs(b.home - n.home))[0];
       if (friend && !byTown) friend.sulk = true;
     }
     // the street reacts, nearest first

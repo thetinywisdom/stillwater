@@ -33,7 +33,23 @@ export function makeMorningTalk(G, rng, living) {
     const others = living.filter((m) => m !== n);
     if (!others.length) continue;
     let s;
-    if (n.state === 'copy') {
+    const pal = n.pal != null ? G.neighbours[n.pal] : null;
+    if (n.state === 'copy' && pal && rng.chance(0.6)) {
+      // it talks about its person, but it has the wrong one
+      const notPal = others.filter((m) => m !== pal);
+      if (!notPal.some((m) => m.id === n.fakePal)) n.fakePal = rng.pick(notPal.length ? notPal : others).id;
+      const fake = others.find((m) => m.id === n.fakePal);
+      if (fake.state === 'real' && rng.chance(0.5)) {
+        const t = TELL_TALK[rng.pick(Object.keys(TELL_TALK))];
+        s = { to: fake.id, kind: 'accuse', text: `${fake.name} IS MY ${n.rel}. THAT ISN'T THEM.`, face: t[1], tag: t[2], kin: true };
+      } else s = { to: fake.id, kind: 'vouch', text: `${fake.name} IS MY ${n.rel}. THEY'RE FINE.`, tag: 'FINE', kin: true };
+    } else if (n.state === 'real' && n !== scared && pal && others.includes(pal) && rng.chance(0.7)) {
+      // they'd know their own person
+      if (pal.state === 'copy') {
+        const t = TELL_TALK[rng.pick([...pal.tells])];
+        s = { to: pal.id, kind: 'accuse', text: `${pal.name} IS MY ${n.rel}. THAT ISN'T THEM.`, face: t[1], tag: t[2], kin: true };
+      } else s = { to: pal.id, kind: 'vouch', text: `${pal.name} IS MY ${n.rel}. THEY'RE FINE.`, tag: 'FINE', kin: true };
+    } else if (n.state === 'copy') {
       const realOthers = others.filter((m) => m.state === 'real');
       const mates = others.filter((m) => m.state === 'copy');
       if (mates.length && rng.chance(0.3)) {
@@ -90,6 +106,8 @@ const DUSK_LINES = {
 
 export function duskLine(G, n, rng) {
   if (n.clue && n.back === G.night) return n.clue;
+  const pal = n.pal != null ? G.neighbours[n.pal] : null;
+  if (pal && n.state === 'real' && ['gone', 'found'].includes(pal.state)) return `I KEEP WAITING FOR ${pal.name} TO COME HOME.`;
   const gone = G.neighbours.filter((m) => m.state === 'gone');
   const back = G.neighbours.filter((m) => m.back === G.night && m !== n);
   const r = rng.next();

@@ -241,7 +241,9 @@ function drawPage(ctx, G) {
     T(g, `STANDS ${e.spotName}`, 218, 58, INK);
     T(g, `LIGHTS ${e.window === 'L' ? 'LEFT' : 'RIGHT'} WINDOW`, 218, 70, INK);
     T(g, e.paces ? 'PACES ABOUT' : 'STANDS STILL', 218, 82, INK);
-    R(g, 218, 94, 110, 1, '#b8ac90');
+    const kin = e.pal != null ? 12 : 0; // who they said their person is
+    if (kin) T(g, `${e.rel}: ${G.neighbours[e.pal].name}, NO.${G.neighbours[e.pal].home}`, 218, 94, '#5a3a6a');
+    R(g, 218, 94 + kin, 110, 1, '#b8ac90');
     // each part says what it is: what they told you, then what the others say about them
     const log = [];
     log.push([`DUSK ${e.met || 1}, ${e.name} SAID:`, FAINT]);
@@ -254,8 +256,8 @@ function drawPage(ctx, G) {
       wrap(s, 28).forEach((l, i) => log.push([i ? ` ${l}` : l, h.kind === 'vouch' ? GREEN : h.tag === 'GUT FEELING' ? PENCIL : RED]));
     }
     const fake = G.fakeNote === n.id;
-    const rows = fake ? 5 : 8;
-    log.slice(-rows).forEach(([s, col], i) => T(g, s, 218, 100 + i * 12, col));
+    const rows = (fake ? 5 : 8) - (kin ? 1 : 0);
+    log.slice(-rows).forEach(([s, col], i) => T(g, s, 218, 100 + kin + i * 12, col));
     if (!fake && log.length <= 6 && G.heard.some((x) => x.to === n.id)) T(g, 'GREEN: VOUCHED. RED: ACCUSED.', 218, 196, FAINT);
     if (fake) wetNote(g, `THAT'S NOT ${e.name}.`, 222, 172, G.time);
   }
