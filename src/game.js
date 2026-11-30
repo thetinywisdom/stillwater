@@ -1468,7 +1468,7 @@ function drawAim(ctx, G) {
     const n = A.n;
     if (G.tut && G.tut.target === n.id && G.tut.step <= 2) return; // the tutorial already points at them
     const top = (n.y ?? FOOT) + Math.min(0, n.yOff || 0) - observed(n).h;
-    arrow(ctx, screenX(G, n.x) + 2, top - (G.notebook[n.id] ? 16 : 8) - bob, 'down');
+    arrow(ctx, screenX(G, n.x) + 2, top - (G.notebook[n.id] ? 19 : 8) - bob, 'down');
   } else if (A.kind === 'door') {
     const x = screenX(G, doorX(0));
     if (x > 4 && x < VW - 4) arrow(ctx, x, FOOT - 32 - bob, 'down');
