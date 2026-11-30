@@ -81,6 +81,7 @@ export function updateNotebook(G, I) {
   } else if (nb.view === 'me') {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
     if (nb.mapTab && hit(nb.mapTab)) { nb.view = 'map'; turn(); }
+    if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
   } else if (nb.view === 'page') {
     const prev = I.pressed.has('left') || (nb.tabs && hit(nb.tabs[0]));
     const next = I.pressed.has('right') || (nb.tabs && hit(nb.tabs[1]));
@@ -91,6 +92,7 @@ export function updateNotebook(G, I) {
     if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
   } else if (nb.view === 'rules') {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
+    if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
   } else if (nb.view === 'talk') {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
     if (I.pressed.has('t') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
@@ -377,12 +379,14 @@ function soakBlots(g) {
 function drawTalkPage(ctx, G) {
   const g = ctx;
   spread(g);
-  T(g, `MORNING ${G.night}`, 72, 34, FAINT);
+  // in the morning, today's; at dusk, what was said this morning
+  const day = G.mode === 'morning' ? G.night : G.night - 1;
+  if (day > 0) T(g, `MORNING ${day}`, 72, 34, FAINT);
   T(g, 'WHO SAID WHAT', 72, 42, INK, 2);
-  const today = G.heard.filter((h) => h.night === G.night);
+  const today = G.heard.filter((h) => h.night === day);
   const name = (id) => G.neighbours[id].name;
   if (!today.length) {
-    T(g, 'NOTHING YET TODAY.', 72, 76, FAINT);
+    T(g, day > 0 ? 'NOTHING HEARD THAT MORNING.' : 'NOTHING YET.', 72, 76, FAINT);
     T(g, 'TALK TO THEM IN THE MORNING.', 72, 100, FAINT);
     T(g, 'LISTEN WHEN THEY ARGUE.', 72, 112, FAINT);
   }

@@ -42,7 +42,7 @@ export function touchButtons(G) {
   const book = [];
   if (street && !G.card && nb) {
     if (G.nb.view !== 'map') book.push({ ic: 'map', label: 'MAP', key: 'map' });
-    if (G.nb.view === 'page') book.push({ ic: 'talk', label: 'WHO SAID WHAT', key: 't' });
+    if (G.nb.view !== 'talk') book.push({ ic: 'talk', label: 'WHO SAID WHAT', key: 't' });
     book.push({ ic: 'close', label: 'CLOSE', key: 'n' });
   } else if (street && !G.card) {
     left.push({ ic: 'book', label: 'NOTEBOOK', key: 'n' });
@@ -67,7 +67,7 @@ export function touchButtons(G) {
     if (S && !S.opened && !S.caught && !S.black && !G.confirm) {
       if (S.knock && S.knock.t > 1.4) acts.push({ ic: 'door', label: 'OPEN THE DOOR', key: 'e', act: true });
       else {
-        if (!S.down && !S.visit && !S.scare) acts.push({ label: '<', key: 'left', hold: true }, { label: '>', key: 'right', hold: true }, { label: 'PIN', key: 'e', act: true });
+        if (!S.down && !S.visit && !S.scare) acts.push({ label: '<', key: 'left', hold: true, act: true }, { label: '>', key: 'right', hold: true, act: true }, { label: 'PIN', key: 'e', act: true });
         acts.push(S.down ? { label: 'LOOK UP', key: 'up', act: true } : { label: 'HIDE', key: 'down', act: true });
       }
     }

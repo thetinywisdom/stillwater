@@ -256,7 +256,7 @@ function startNight(G) {
   if (G.tut) return showCard(G, `NIGHT ${G.night}`, ['STAY INSIDE. DO NOT OPEN THE DOOR.']);
   showCard(G, `NIGHT ${G.night}`, [
     'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
-    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.', '< > LOOK ALONG THE LAKE.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[LEFT] [RIGHT] LOOK ALONG THE LAKE', '[E] PIN A HOUSE ON YOUR MAP']),
+    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.', '< > LOOK ALONG THE LAKE.', 'PIN MARKS A HOUSE ON YOUR MAP.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[LEFT] [RIGHT] LOOK ALONG THE LAKE', '[E] PIN A HOUSE ON YOUR MAP']),
   ]);
 }
 
@@ -591,10 +591,10 @@ export function update(G, dt, I) {
       'MORNING: RING THE BELL ON EACH COPY.',
       'A WRONG RING SENDS SOMEONE REAL IN.',
       'LISTEN: THEY BLAME EACH OTHER.',
-      '', ...(G.touch ? ['TAP THE STREET TO WALK, TAP PEOPLE TO TALK.', 'NIGHT: HOLD THE GLASS TO WIPE IT.'] : [
+      '', ...(G.touch ? ['TAP THE STREET TO WALK.', 'TAP SOMEONE TO TALK.', 'NIGHT: HOLD THE GLASS TO WIPE IT.', 'NIGHT: < > LOOK, PIN MARKS A HOUSE.'] : [
         '[ARROWS] WALK  [E] GREET  [B] RING',
         '[N] NOTEBOOK  [M] MAP  [V] SOUND',
-        'NIGHT: [UP] WIPE GLASS  [DOWN] HIDE']),
+        'NIGHT: [UP] WIPE  [DOWN] HIDE', '[<][>] LOOK  [E] PIN A HOUSE']),
     ], { maxT: 30 });
     return;
   }
@@ -1589,8 +1589,8 @@ function drawHud(ctx, G) {
     ctx.fillRect(VW - 7, 2, 2, 1);
     ctx.fillRect(VW - 7, 6, 2, 1);
   }
-  // bottom hint
-  if (G.nb.open) return;
+  // bottom hint (not under a card: the card says it)
+  if (G.nb.open || G.card) return;
   let hint = null;
   if (G.confirm) hint = G.confirm.text.replace(/\s*\[.*$/, ''); // YES/NO are buttons
   else if (!G.touch) { // on a phone you just tap them, so these go without saying
@@ -2002,7 +2002,7 @@ function drawNightHud(ctx, G) {
   let hint = S.down ? say2(G, '[UP] LOOK UP', null) : alt ? say2(G, '[<] [>] LOOK  [E] PIN', '< > LOOK ALONG THE LAKE') : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   if (S.caught || (G.tut && G.touch && !S.knock)) hint = null; // the tips bar says it already
-  if (hint && !G.noUi) hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');
+  if (hint && !G.noUi && !G.card) hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');
 }
 
 // One tentacle: a wobbling chain of pixel blobs from a base along a direction, thick to thin.
@@ -2313,7 +2313,7 @@ function drawEnding(ctx, G) {
   } else if (G.ending === 'hollow') {
     drawTextCentered(ctx, 'HOLLOW TOWN', VW / 2, 13, '#c8d4d0', 2);
     drawTextCentered(ctx, 'THE WHOLE STREET TURNS TO LOOK AT YOU.', VW / 2, 26, '#a8b4b0');
-    drawTextCentered(ctx, `YOU FOUND ${G.stats.found}. ${copies(G).length} STILL WALK AMONG THEM.`, VW / 2, 33, '#a8b4b0');
+    drawTextCentered(ctx, `YOU FOUND ${G.stats.found}. ${copies(G).length} STILL WALK${copies(G).length === 1 ? 'S' : ''} AMONG THEM.`, VW / 2, 33, '#a8b4b0');
     drawTextCentered(ctx, 'THE ONES UNDER THE LAKE STAY THERE.', VW / 2, 40, '#8a9490');
     if (G.t > 2) drawTextCentered(ctx, say2(G, '[ENTER] TRY AGAIN', 'TAP TO TRY AGAIN'), VW / 2, 92, '#8a9490');
   } else {
