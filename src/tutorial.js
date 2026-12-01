@@ -59,11 +59,11 @@ function line(G, k) {
     case 1: return ['WALK TO SOMEONE', t ? 'TAP THE STREET' : '[ARROWS] OR CLICK'];
     case 2: return ['GREET THEM', t ? 'TAP THEM' : '[E] OR CLICK THEM'];
     case 3: return [`${who} NOTED. OPEN NOTEBOOK`, t ? 'TAP NOTEBOOK' : '[N]'];
-    case 4: return ['READ, THEN CLOSE IT', t ? 'TAP CLOSE' : '[N]'];
+    case 4: return ['READ, THEN CLOSE IT', t ? 'TAP THE X' : '[N]'];
     case 5: return k.unmet ? [`GREET EVERYONE ${k.met}/${k.met + k.unmet}`, t ? 'TAP THEM' : '[E]'] : ['GO HOME FOR THE NIGHT', t ? 'TAP YOUR DOOR' : '[E]'];
     case 6: if (G.mode === 'night' && G.ns && !G.ns.curtOpen && !G.ns.down) return ['OPEN THE CURTAIN', t ? 'TAP THE CURTAIN' : '[UP]'];
       return ['STAY IN UNTIL MORNING', t ? 'HIDE IF IT SEES YOU' : '[DOWN] HIDE'];
-    case 7: return G.nb.open ? ['DOES THEN STILL MATCH NOW?', t ? 'TAP CLOSE' : '[N]'] : ['STAND BY SOMEONE. CHECK NOTES', t ? 'TAP NOTEBOOK' : '[N]'];
+    case 7: return G.nb.open ? ['DOES THEN STILL MATCH NOW?', t ? 'TAP THE X' : '[N]'] : ['STAND BY SOMEONE. CHECK NOTES', t ? 'TAP NOTEBOOK' : '[N]'];
     case 8: return ['RING THE BELL BY THE COPY', t ? 'TAP RING BELL' : '[B]'];
     case 9: return ["TOMORROW YOU'RE ON YOUR OWN", ''];
   }

@@ -40,11 +40,7 @@ export function touchButtons(G) {
   const nb = G.nb.open;
   // with the book open, its buttons sit in a row along the bottom edge, off the pages
   const book = [];
-  if (street && !G.card && nb) {
-    if (G.nb.view !== 'map') book.push({ ic: 'map', label: 'MAP', key: 'map' });
-    if (G.nb.view !== 'talk') book.push({ ic: 'talk', label: 'WHO SAID WHAT', key: 't' });
-    book.push({ ic: 'close', label: 'CLOSE', key: 'n' });
-  } else if (street && !G.card) {
+  if (street && !G.card && !nb) { // with the book open, its own ribbons and X do the rest
     left.push({ ic: 'book', label: 'NOTEBOOK', key: 'n' });
     left.push({ ic: 'map', label: 'MAP', key: 'map' });
   }
@@ -67,7 +63,7 @@ export function touchButtons(G) {
     if (S && !S.opened && !S.caught && !S.black && !G.confirm) {
       if (S.knock && S.knock.t > 1.4) acts.push({ ic: 'door', label: 'OPEN THE DOOR', key: 'e', act: true });
       else {
-        if (!S.down && !S.visit && !S.scare && S.curtOpen) acts.push({ label: '<', key: 'left', hold: true, act: true }, { label: '>', key: 'right', hold: true, act: true }, { label: 'PIN', key: 'e', act: true });
+        if (!S.down && !S.visit && !S.scare && S.curtOpen) acts.push({ label: '<', key: 'left', hold: true, act: true }, { label: '>', key: 'right', hold: true, act: true });
         acts.push(S.down ? { label: 'LOOK UP', key: 'up', act: true } : { label: 'HIDE', key: 'down', act: true });
       }
     }

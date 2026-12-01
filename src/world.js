@@ -448,22 +448,47 @@ export function makeFog(rng) {
   return banks;
 }
 
+// Fog, as in tiny-characters (fog B): banks of mist from two layers of value noise, worked out
+// every 4 pixels and filled in between, drawn in three hard-edged steps. It lies low over the
+// street and the lake, drifts slowly round the ring, and wraps where the ring joins.
+const FOG_STEP = [0, 0.18, 0.32, 0.46], FOG_CELL = 4, FOG_TOP = 46;
+const whash = (n) => { n = Math.imul(n ^ (n >>> 15), 2246822507); n = Math.imul(n ^ (n >>> 13), 3266489909); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+function pnoise(x, y, P) { // smooth value noise, 0..1, repeating every P in x
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sm = (a) => a * a * (3 - 2 * a), sx = sm(fx), sy = sm(fy);
+  const v = (i, j) => whash((((i % P) + P) % P) * 374761 + j * 668265 + 99);
+  const a = v(xi, yi), b = v(xi + 1, yi), c = v(xi, yi + 1), d = v(xi + 1, yi + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
 export function drawFog(ctx, banks, camX, t, density, color = '150,160,172') {
   if (density <= 0) return;
-  for (const b of banks) {
-    const wx = wrapX(b.x + t * b.v);
-    for (const x of [wx - camX, wx - camX - WORLD_W, wx - camX + WORLD_W]) { // fog drifts on round the lake
-      if (x + b.w < -20 || x - b.w > VW + 20) continue;
-      ctx.fillStyle = `rgba(${color},${0.07 * density})`;
-      for (let k = 0; k < 3; k++) {
-        ctx.beginPath();
-        ctx.ellipse(x + k * b.w * 0.25, b.y - k, b.w * (0.6 - k * 0.12), b.h - k, 0, 0, Math.PI * 2);
-        ctx.fill();
+  void banks;
+  const S = FOG_CELL, off = ((camX % S) + S) % S;
+  const gw = Math.ceil((VW + off) / S) + 2, gh = Math.ceil((VH - FOG_TOP) / S) + 2;
+  const P1 = Math.max(2, Math.round(WORLD_W / 52)), P2 = Math.max(2, Math.round(WORLD_W / 19));
+  const bias = (density - 1) * 0.05, amp = Math.min(1.3, 0.3 + 0.45 * density);
+  const d = new Float32Array(gw * gh);
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+    const u = wrapX(camX - off + i * S) / WORLD_W, wy = FOG_TOP + j * S;
+    const low = Math.min(1, Math.max(0, (wy - FOG_TOP) / 44)); // none up high, thick down by the water
+    const n = pnoise(u * P1 - t * 0.08, wy / 30, P1) * (0.55 + 0.45 * pnoise(u * P2 - t * 0.13, wy / 14 + 5, P2));
+    d[j * gw + i] = (0.25 + 0.75 * n) * (0.3 + 0.7 * low) + bias * low;
+  }
+  ctx.fillStyle = `rgb(${color})`;
+  for (let y = FOG_TOP; y < VH; y++) {
+    const fj = (y - FOG_TOP) / S, j = Math.floor(fj), v = fj - j;
+    let run = 0, start = 0;
+    for (let x = 0; x <= VW; x++) {
+      let lv = -1;
+      if (x < VW) {
+        const fi = (x + off) / S, i = Math.floor(fi), uu = fi - i;
+        const a = d[j * gw + i], b = d[j * gw + i + 1], c = d[(j + 1) * gw + i], e = d[(j + 1) * gw + i + 1];
+        const m = a + (b - a) * uu + (c - a) * v + (a - b - c + e) * uu * v;
+        lv = m < 0.42 ? 0 : m < 0.55 ? 1 : m < 0.66 ? 2 : 3;
       }
+      if (lv !== run) { if (run > 0) { ctx.globalAlpha = Math.min(0.85, FOG_STEP[run] * amp); ctx.fillRect(start, y, x - start, 1); } run = lv; start = x; }
     }
   }
-  ctx.fillStyle = `rgba(${color},${0.10 * density})`;
-  ctx.fillRect(0, 74, VW, VH - 74);
+  ctx.globalAlpha = 1;
 }
 
 // For testing: each house's window boxes.

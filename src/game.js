@@ -238,13 +238,12 @@ function startNight(G) {
   // the lake takes one; every copy already in town takes one more (from night 2)
   const plan = G.plan && G.plan.night === G.night ? G.plan : planNight(G);
   const victims = plan.victims.map((id) => G.neighbours[id]).filter((n) => n.state === 'real');
-  const camX = Math.max(0, houseX(1) - WX - 6);
+  const camX = camRange()[0];
   // one thing comes up for each person it takes. It knocks at a door or two first; only one opens.
   const taken = new Set(victims.map((v) => v.home));
   const things = victims.map((v, i) => planThing(G, v, i, taken, rng));
   const lastEnd = things.reduce((t, th) => Math.max(t, th.end), 0);
   const len = Math.max(30, lastEnd + (plan.knock ? 16 : 7)); // the night lasts as long as there's something to watch
-  G.pins = { night: G.night, homes: [] };
   G.ns = {
     victims, things, len, camX, cam0: camX, p: 0, fogAmt: 0.3, wipeSeen: 0, noticed: false, freeze: 0,
     knockAt: plan.knock ? (lastEnd + 3) / len : null, knock: null, opened: null, scared: false, windT: 4, creakT: 9,
@@ -259,7 +258,7 @@ function startNight(G) {
   if (G.tut) return showCard(G, `NIGHT ${G.night}`, ['STAY INSIDE. DO NOT OPEN THE DOOR.']);
   showCard(G, `NIGHT ${G.night}`, [
     'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
-    ...(G.touch ? ['TAP THE CURTAIN TO OPEN IT.', 'HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.', '< > LOOK ALONG THE LAKE.', 'PIN MARKS A HOUSE ON YOUR MAP.'] : ['[UP] OPEN THE CURTAIN', '[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[LEFT] [RIGHT] LOOK ALONG THE LAKE', '[E] PIN A HOUSE ON YOUR MAP']),
+    ...(G.touch ? ['TAP THE CURTAIN TO OPEN IT.', 'HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.', '< > LOOK ALONG THE LAKE.'] : ['[UP] OPEN THE CURTAIN', '[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[LEFT] [RIGHT] LOOK ALONG THE LAKE']),
   ]);
 }
 
@@ -594,10 +593,10 @@ export function update(G, dt, I) {
       'MORNING: RING THE BELL ON EACH COPY.',
       'A WRONG RING SENDS SOMEONE REAL IN.',
       'LISTEN: THEY BLAME EACH OTHER.',
-      '', ...(G.touch ? ['TAP THE STREET TO WALK.', 'TAP SOMEONE TO TALK.', 'NIGHT: TAP THE CURTAIN, HOLD THE GLASS.', 'NIGHT: < > LOOK, PIN MARKS A HOUSE.'] : [
+      '', ...(G.touch ? ['TAP THE STREET TO WALK.', 'TAP SOMEONE TO TALK.', 'NIGHT: TAP THE CURTAIN, HOLD THE GLASS.', 'NIGHT: < > LOOK ALONG THE LAKE.'] : [
         '[ARROWS] WALK  [E] GREET  [B] RING',
         '[N] NOTEBOOK  [M] MAP  [V] SOUND',
-        'NIGHT: [UP] CURTAIN, HOLD TO WIPE', '[DOWN] HIDE  [<][>] LOOK  [E] PIN']),
+        'NIGHT: [UP] CURTAIN, HOLD TO WIPE', '[DOWN] HIDE  [<][>] LOOK ALONG']),
     ], { maxT: 30 });
     return;
   }
@@ -1163,6 +1162,8 @@ function updateNight(G, dt, I) {
     sc.t += dt;
     S.freeze = Math.max(S.freeze, 0.1); // the night holds still while it's there
     if (!sc.hit && sc.t > SCARE.hit) { sc.hit = true; sfx.scare(); sfx.slam(); setDrone(0.9, 0.2); }
+    if (sc.hit && !sc.slam2 && sc.t > SCARE.hit + SCARE.slam2) { sc.slam2 = true; sfx.slam(); sfx.knock1(1); sfx.glassTap(1.5); } // it slams the glass again, and it cracks
+    if (sc.hit && sc.t > SCARE.hit + 0.4 && Math.random() < dt * 6) sfx.scratch(); // suckers dragging on the glass
     if (sc.hit && S.down) sc.hid = true; // get down, and when you look again it's gone
     if ((sc.hid && !S.down) || sc.t > SCARE.hit + 8) { S.scare = null; S.freeze = 0; }
   }
@@ -1221,6 +1222,7 @@ function updateNight(G, dt, I) {
   // look along the lake, left and right round the ring
   const pan = (I.down.has('right') ? 1 : 0) - (I.down.has('left') ? 1 : 0);
   if (pan && !S.down && !S.scare && S.curt > 0.6) S.camX += pan * 75 * dt;
+  { const [lo, hi] = camRange(); S.camX = Math.max(lo, Math.min(hi, S.camX)); }
   // things out tonight: what they do makes noise wherever you're looking
   const T = nightT(S);
   for (const th of S.things) {
@@ -1239,8 +1241,6 @@ function updateNight(G, dt, I) {
   if (S.windT <= 0) { S.windT = 7 + Math.random() * 9; sfx.wind(); }
   S.creakT -= dt;
   if (S.creakT <= 0) { S.creakT = 12 + Math.random() * 14; sfx.creak(); }
-  // pin the house in the middle of the window on your map
-  if (I.pressed.has('e') && !S.down) { if (S.curt > 0.6) pinHouse(G); else narrate(G, 'I CAN\'T SEE A THING. OPEN THE CURTAIN.', { dur: 2.5 }); }
   // a thing notices you if you wipe while it's in view
   const seen = thingsSeen(S).find((o) => o.visible && !o.at.rising);
   if (seen && wiping && S.fogAmt < 0.5 && !S.noticed && !S.scare) {
@@ -1346,22 +1346,10 @@ function drawGlassTentacles(ctx, t, prog) {
   ctx.globalAlpha = 1;
 }
 
-// Pin the house in the middle of the window on your notebook map (or take the pin off).
-function pinHouse(G) {
-  const S = G.ns;
-  let best = -1, bd = 1e9;
-  for (let i = 1; i < HOUSES; i++) {
-    const d = Math.abs(ringScreen(houseX(i) + houseW(i) / 2, S.camX) - VW / 2);
-    if (d < bd) { bd = d; best = i; }
-  }
-  if (best < 0 || bd > WW / 2) return;
-  const P = G.pins;
-  sfx.page();
-  if (P.homes.includes(best)) { P.homes = P.homes.filter((h) => h !== best); narrate(G, 'TOOK THE PIN OFF THE MAP.', { dur: 2 }); return; }
-  if (P.homes.length >= 3) P.homes.shift();
-  P.homes.push(best);
-  const far = Math.abs(wdx(houseX(best) + houseW(best) / 2, S.cam0 + VW / 2)) > 120;
-  narrate(G, far ? "PINNED IT ON MY MAP. TOO FAR TO READ THE NUMBER." : `PINNED NO.${best} ON MY MAP.`, { dur: 2.6 });
+// From your window you look out across the lake: the houses either side of yours are out of sight.
+function camRange() {
+  const lo = houseX(1) + houseW(1) + 3 - WX, hi = houseX(HOUSES - 1) - 3 - WX - WW;
+  return [lo, Math.max(lo, hi)];
 }
 
 function updateEnding(G, dt, I) {
@@ -1576,7 +1564,8 @@ function tutorialTargets(G) {
     k.unmet = all.length - k.met;
   }
   if (!street || G.nb.open) {
-    if (T.step === 4 || T.step === 7) k.button = btn('n', false);
+    const c = G.nb.open && G.nb.closeR; // the book's red X, in the book's own pixels (twice ours)
+    if ((T.step === 4 || T.step === 7) && c) k.button = { x: c[0] / 2, y: c[1] / 2, w: c[2] / 2, h: c[3] / 2 };
     return k;
   }
   const t = G.neighbours[T.target];
@@ -1867,7 +1856,9 @@ function drawNight(ctx, G) {
   if (S.opened) { drawRoom(ctx); return drawDoorway(ctx, G); }
   // up at the window, or down on the floor under it, and the swing between the two
   const look = S.look ?? 1;
-  if (look > 0) { ctx.save(); ctx.translate(0, -Math.round((1 - look) * VH)); drawWindowView(ctx, G); ctx.restore(); }
+  const su = S.scare ? S.scare.t - SCARE.hit : -1; // the whole room jolts when it hits the glass
+  const jolt = (su >= 0 && su < 0.35) || (su > SCARE.slam2 && su < SCARE.slam2 + 0.25) ? 3 : 0;
+  if (look > 0) { ctx.save(); ctx.translate(Math.round((Math.random() - 0.5) * jolt * 2), -Math.round((1 - look) * VH) + Math.round((Math.random() - 0.5) * jolt)); drawWindowView(ctx, G); ctx.restore(); }
   if (look < 1) { ctx.save(); ctx.translate(0, Math.round(look * VH)); drawHiding(ctx, G, S.visit, G.time); ctx.restore(); }
   drawNightHud(ctx, G);
 }
@@ -2033,7 +2024,8 @@ function drawNightHud(ctx, G) {
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
   const alt = Math.floor(G.time / 4) % 2; // two hints, taking turns
-  let hint = S.down ? say2(G, '[UP] LOOK UP', null) : !S.curtOpen ? say2(G, '[UP] OPEN THE CURTAIN', 'TAP THE CURTAIN TO OPEN IT') : alt ? say2(G, '[<] [>] LOOK  [E] PIN', '< > LOOK ALONG THE LAKE') : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
+  let hint = S.down ? say2(G, '[UP] LOOK UP', null) : !S.curtOpen ? say2(G, '[UP] OPEN THE CURTAIN', 'TAP THE CURTAIN TO OPEN IT') : alt ? say2(G, '[<] [>] LOOK ALONG THE LAKE', '< > LOOK ALONG THE LAKE') : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
+  if (S.scare && S.scare.hit && !S.down) hint = say2(G, '[DOWN] HIDE', null);
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   if (S.caught || (G.tut && G.touch && !S.knock)) hint = null; // the tips bar says it already
   if (hint && !G.noUi && !G.card) hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');
@@ -2268,7 +2260,23 @@ function drawHandprints(ctx, t) {
 
 // Night 5: the lamp dies, the glass goes black, two pale points... then the lamp snaps back on
 // and a face is pressed flat to your window.
-const SCARE = { dark: 0.5, eyes: 1.9, hit: 2.7 };
+const SCARE = { dark: 0.5, eyes: 1.9, hit: 2.7, slam2: 1.7 };
+// Tentacles round the face, flat on the glass: [base x, base y, angle, length, thickness, phase, delay]
+const FACE_TENTS = [
+  [70, 30, 3.5, 46, 6, 0.3, 0.02], [68, 52, 3.0, 50, 7, 1.1, 0.0], [72, 74, 2.5, 52, 7, 2.0, 0.06], [82, 86, 2.0, 40, 6, 2.7, 0.1],
+  [122, 30, -0.36, 46, 6, 3.3, 0.04], [124, 52, 0.15, 50, 7, 4.0, 0.01], [120, 74, 0.65, 52, 7, 4.8, 0.08], [110, 86, 1.15, 40, 6, 5.5, 0.12],
+  [80, 12, -2.2, 30, 5, 0.9, 0.16], [112, 12, -0.95, 30, 5, 2.4, 0.18],
+];
+const FACE_FRONT = [[40, 110, -1.25, 70, 8, 1.7, 0.3], [156, 110, -1.9, 66, 8, 3.9, 0.36]]; // up from the sill, over the glass
+const CRACK = [[0, 0, -14, -10, -24, -12], [0, 0, 12, -14, 20, -26], [0, 0, 16, 6, 30, 10], [0, 0, -10, 12, -14, 26], [0, 0, 4, 16, 2, 30], [-14, -10, -18, -2], [12, -14, 22, -10]];
+function faceTentacles(ctx, u, list) {
+  const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  for (const [bx, by, ang, L, th, ph, st] of list) {
+    const e = ease((u - st) / 0.28); // they slap onto the glass and spread
+    const len = L * e * (1 + 0.06 * Math.sin(u * 4 + ph));
+    if (len > 1.5) tentacle(ctx, bx, by, ang, len, u, ph, th, 1.3, false, ['#3e4c45', '#7e9088']);
+  }
+}
 const GLASS_FACE = [
   '......ssssssss......',
   '....ssSSSSSSSSss....',
@@ -2323,14 +2331,28 @@ function drawGlassFace(ctx, G, k) {
       ctx.fillStyle = `rgba(170,180,190,${a.toFixed(2)})`;
       for (let y = -ry; y < ry; y++) { const w = Math.round(rx * Math.sqrt(1 - (y / ry) ** 2)); ctx.fillRect(cx - w, 80 + y, w * 2, 1); }
     }
+    faceTentacles(ctx, u, FACE_TENTS); // from behind its head
+    const s2 = u > SCARE.slam2 && u < SCARE.slam2 + 0.3 ? Math.round((Math.random() - 0.5) * 6) : 0;
+    const push = u > SCARE.slam2 ? 1 : 0; // after the second slam it sits a pixel lower, pressed flatter
     GLASS_FACE.forEach((row, j) => {
       for (let i = 0; i < row.length; i++) {
-        const c = GLASS_PAL[row[i]];
+        let c = GLASS_PAL[row[i]];
         if (!c) continue;
+        if (row[i] === 'W' && Math.floor(u * 1.3) % 3 === 2) c = GLASS_PAL.E; // it blinks, slowly
         ctx.fillStyle = c;
-        ctx.fillRect(cx - 30 + i * 3 + sh, 10 + j * 3 + (sh >> 1), 3, 3);
+        ctx.fillRect(cx - 30 + i * 3 + sh + s2, 10 + push + j * 3 + (sh >> 1), 3, 3);
       }
     });
+    faceTentacles(ctx, u, FACE_FRONT);
+    if (u > SCARE.slam2) { // the glass cracks where it hit
+      ctx.fillStyle = 'rgba(220,230,236,0.75)';
+      const ox = cx + 22, oy = 58;
+      for (const c of CRACK) for (let k = 0; k + 3 < c.length; k += 2) {
+        const [x0, y0, x1, y1] = [c[k], c[k + 1], c[k + 2], c[k + 3]], n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+        for (let q = 0; q <= n; q++) ctx.fillRect(Math.round(ox + x0 + (x1 - x0) * q / n), Math.round(oy + y0 + (y1 - y0) * q / n), 1, 1);
+      }
+    }
+    if (u > SCARE.slam2 && u < SCARE.slam2 + 0.06) { ctx.fillStyle = 'rgba(232,224,216,0.6)'; ctx.fillRect(WX, WY, WW, WH); }
     if (u < 0.07) { ctx.fillStyle = 'rgba(232,224,216,0.85)'; ctx.fillRect(WX, WY, WW, WH); } // the flash as it hits
   }
   ctx.restore();

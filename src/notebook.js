@@ -71,6 +71,10 @@ export function updateNotebook(G, I) {
   const click = I.click;
   const hit = (r) => click && click.x >= r[0] && click.x < r[0] + r[2] && click.y >= r[1] && click.y < r[1] + r[3];
   if (I.pressed.has('n')) { nb.open = false; turn(); return true; }
+  if (nb.closeR && hit(nb.closeR)) { nb.open = false; turn(); return true; }
+  for (const [view, r] of nb.ribbons || []) if (hit(r) && view !== nb.view) {
+    nb.view = view; nb.near = null; if (view === 'page' && !nb.home) nb.home = 1; turn(); return false;
+  }
   if (nb.view === 'map') {
     if (I.pressed.has('left') || I.pressed.has('up')) { nb.home = ring(nb.home, -1); turn(); }
     if (I.pressed.has('right') || I.pressed.has('down')) { nb.home = ring(nb.home, 1); turn(); }
@@ -80,7 +84,6 @@ export function updateNotebook(G, I) {
     for (const [home, r] of nb.hits || []) if (hit(r)) { if (home) nb.home = home; nb.view = home ? 'page' : 'me'; nb.near = null; turn(); }
   } else if (nb.view === 'me') {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
-    if (nb.mapTab && hit(nb.mapTab)) { nb.view = 'map'; turn(); }
     if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
   } else if (nb.view === 'page') {
     const prev = I.pressed.has('left') || (nb.tabs && hit(nb.tabs[0]));
@@ -88,14 +91,13 @@ export function updateNotebook(G, I) {
     if (prev) { nb.home = ring(nb.home, -1); nb.near = null; turn(); }
     if (next) { nb.home = ring(nb.home, 1); nb.near = null; turn(); }
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
-    if (nb.mapTab && hit(nb.mapTab)) { nb.view = 'map'; turn(); }
     if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
   } else if (nb.view === 'rules') {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
     if (I.pressed.has('t')) { nb.view = 'talk'; turn(); }
   } else if (nb.view === 'talk') {
     if (I.pressed.has('esc')) { nb.open = false; turn(); return true; }
-    if (I.pressed.has('t') || (nb.mapTab && hit(nb.mapTab))) { nb.view = 'map'; turn(); }
+    if (I.pressed.has('t')) { nb.view = 'map'; turn(); }
   }
   return false;
 }
@@ -108,7 +110,7 @@ export function drawNotebook(ctx, G) {
   ctx.imageSmoothingEnabled = false;
   R(ctx, 0, 0, NW, NH, 'rgba(0,0,0,0.62)');
   const v = G.nb.view;
-  G.nb.tabs = null; G.nb.mapTab = null; G.nb.hits = null;
+  G.nb.tabs = null; G.nb.hits = null; G.nb.ribbons = null; G.nb.closeR = null;
   if (v === 'own') drawOwnPage(ctx, G);
   else if (v === 'recap') drawRecap(ctx, G);
   else if (v === 'rules') drawRules(ctx, G);
@@ -117,6 +119,7 @@ export function drawNotebook(ctx, G) {
   else if (G.notebookLost || (v === 'page' && G.soakedHome === G.nb.home)) drawSoaked(ctx, G);
   else if (v === 'talk') drawTalkPage(ctx, G);
   else drawPage(ctx, G);
+  if (v !== 'own' && v !== 'recap') drawRibbons(ctx, G);
   ctx.restore();
 }
 
@@ -130,12 +133,43 @@ function spread(g) {
 
 
 // A paper tab sticking out of the book's edge. Returns its rectangle, for clicks.
-function tab(g, s, x, y, alignRight) {
+function tab(g, s, x, y, alignRight, below = false) {
   const w = W(s) + 8;
   const tx = alignRight ? x - w : x;
+  if (below) { R(g, tx, y, w, 12, '#d8ccb0'); R(g, tx, y + 11, w, 1, '#b8ac90'); R(g, tx, y, w, 1, 'rgba(0,0,0,0.2)'); T(g, s, tx + 4, y + 3, INK); return [tx, y - 2, w, 16]; }
   R(g, tx, y, w, 14, '#d8ccb0'); R(g, tx, y + 13, w, 1, '#b8ac90');
   T(g, s, tx + 4, y + 4, INK);
   return [tx, y, w, 14];
+}
+
+// ---- one way round the book: ribbon bookmarks down its right edge, one for each part,
+// and a red X on the corner to close it. The same on every page and on the map.
+const RIBBONS = [
+  { view: 'page', col: '#b8443a', icon: ['..##...', '.####..', '..##...', '.####..', '######.', '######.', '.#..#..'] },
+  { view: 'map', col: '#4a8a5a', icon: ['#..#..#', '##.##.#', '#.#.#.#', '#..#..#', '#..#..#', '#..#..#', '.......'] },
+  { view: 'talk', col: '#3a6aa8', icon: ['.#####.', '#######', '#.#.#.#', '#######', '.#####.', '..#....', '.#.....'] },
+  { view: 'rules', col: '#c08a2a', icon: ['.#####.', '#.....#', '#.###.#', '#.....#', '#.###.#', '#.....#', '.#####.'] },
+];
+const RIB = { x: 338, y: 34, h: 22, gap: 4 };
+function drawRibbons(g, G) {
+  const v = G.nb.view === 'me' ? 'map' : G.nb.view;
+  G.nb.ribbons = [];
+  RIBBONS.forEach((r, k) => {
+    const on = r.view === v, y = RIB.y + k * (RIB.h + RIB.gap), w = on ? 26 : 20, x = RIB.x + (on ? 0 : 2);
+    for (let j = 0; j < RIB.h; j++) { // a ribbon with a swallowtail end
+      const notch = Math.max(0, 5 - Math.abs(j - (RIB.h - 1) / 2) * 1.2);
+      R(g, x, y + j, Math.round(w - notch), 1, j === RIB.h - 1 ? 'rgba(0,0,0,0.35)' : r.col);
+    }
+    R(g, x, y, w - 4, 1, 'rgba(255,255,255,0.25)');
+    if (!on) R(g, x, y, 2, RIB.h, 'rgba(0,0,0,0.25)'); // tucked under the page
+    r.icon.forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') R(g, x + 5 + i, y + 7 + j, 1, 1, on ? '#fff8e8' : '#f0e4d0'); }));
+    G.nb.ribbons.push([r.view, [x, y, w, RIB.h]]);
+  });
+  // close
+  const cx = 320, cy = 16;
+  R(g, cx, cy, 13, 13, '#7a1e18'); R(g, cx, cy, 12, 12, '#c03028');
+  for (let i = 0; i < 6; i++) { R(g, cx + 3 + i, cy + 3 + i, 1, 1, '#fff4e8'); R(g, cx + 8 - i, cy + 3 + i, 1, 1, '#fff4e8'); }
+  G.nb.closeR = [cx - 2, cy - 2, 17, 17];
 }
 
 // ---- polaroids
@@ -266,8 +300,7 @@ function drawPage(ctx, G) {
   // the neighbours either side, round the lake
   const prev = ns.find((m) => m.home === ring(n.home, -1)), next = ns.find((m) => m.home === ring(n.home, 1));
   const pn = G.notebook[prev.id] ? prev.name : `NO.${prev.home}`, nn = G.notebook[next.id] ? next.name : `NO.${next.home}`;
-  G.nb.tabs = [tab(g, `< ${pn}`, 40, 100, true), tab(g, `${nn} >`, 344, 100, false)];
-  G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
+  G.nb.tabs = [tab(g, `< ${pn}`, 58, 218, false, true), tab(g, `${nn} >`, 326, 218, true, true)];
 }
 
 // Your own page, from the first night. If it ever had you at the window, the photo is not
@@ -286,7 +319,6 @@ function drawMePage(ctx, G) {
   T(g, 'KEEPS THIS BOOK', 218, 70, INK);
   T(g, 'WATCHES FROM THE WINDOW', 218, 82, INK);
   R(g, 218, 94, 110, 1, '#b8ac90');
-  G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
 }
 
 // Writing that isn't yours: lake water soaked into the paper, still dripping.
@@ -358,8 +390,7 @@ function drawSoaked(ctx, G) {
   T(g, 'THE PAGES DRY BY DUSK.', 218, 162, PENCIL);
   const ns2 = byHouse(G);
   const prev = ns2.find((m) => m.home === ring(n.home, -1)), next = ns2.find((m) => m.home === ring(n.home, 1));
-  G.nb.tabs = [tab(g, `< NO.${prev.home}`, 40, 100, true), tab(g, `NO.${next.home} >`, 344, 100, false)];
-  G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
+  G.nb.tabs = [tab(g, `< NO.${prev.home}`, 58, 218, false, true), tab(g, `NO.${next.home} >`, 326, 218, true, true)];
 }
 
 function soakBlots(g) {
@@ -402,7 +433,6 @@ function drawTalkPage(ctx, G) {
   rows.slice(11, 22).forEach(([s, c], i) => T(g, s, 218, 64 + i * 12, c));
   T(g, 'COPIES LIE.', 218, 34, PENCIL);
   T(g, 'SCARED PEOPLE GUESS.', 218, 46, PENCIL);
-  G.nb.mapTab = tab(g, 'MAP', 344, 30, false);
 }
 
 // ---- the secret ending: a page about you, in handwriting that isn't yours
@@ -461,7 +491,7 @@ function drawRules(ctx, G) {
     lines.forEach((l, i) => T(g, l, x, y + 12 + i * 12, col));
   };
   block(72, 70, '1. DUSK', ['GREET EVERY NEIGHBOUR.', 'I NOTE HOW EACH ONE LOOKS', 'AND WHERE THEY STAND.', 'BE HOME BEFORE DARK.']);
-  block(72, 142, '2. NIGHT', ['STAY INSIDE. NEVER OPEN', 'THE DOOR. LOOK ALONG THE', 'LAKE: PIN THE DOOR IT', 'GOES IN AT. HIDE IF SEEN.']);
+  block(72, 142, '2. NIGHT', ['STAY INSIDE. NEVER OPEN', 'THE DOOR. LOOK ALONG THE', 'LAKE: WATCH WHICH DOOR', 'IT GOES IN AT. HIDE IF SEEN.']);
   block(218, 34, '3. MORNING', ['ONE CAME BACK AS A COPY.', 'A COPY GETS ONE THING', 'WRONG: HEIGHT, COAT, SPOT,', 'WINDOW OR WALK.', 'CHECK THEM WITH MY NOTES.']);
   block(218, 118, '4. THE BELL', ['STAND BY THE COPY. RING IT.', 'THE TOWN DROWNS WHOEVER', 'I RING AT. RING THE WRONG', 'ONE AND A REAL NEIGHBOUR', 'DROWNS.']);
 }
@@ -608,11 +638,6 @@ function drawMap(ctx, G) {
     if (st) rubber(g, st[0], st[1], fx + PW / 2 - (inward > 0 ? 4 : -4), hy + PH - 8, st[2], true); // ends above the names
     const bx = Math.min(hx, fx), bw = PW * 2 - 4;
     hits.push([i, [bx, hy, bw + 2, PH + 4]]);
-    if (G.pins && G.pins.homes.includes(i)) { // pinned from your window last night
-      R(g, hx + PW - 4, hy + 1, 1, 4, '#3a3030');
-      R(g, hx + PW - 6, hy - 3, 5, 5, '#c03028');
-      R(g, hx + PW - 5, hy - 2, 1, 1, '#f0a090');
-    }
     if (G.nb.home === i) {
       // picked: a red pencil ring round the pair
       g.strokeStyle = '#c03028'; g.lineWidth = 1;
