@@ -180,6 +180,15 @@ export const sfx = {
     tone(t, 160, 0.7, 0.08, 'sawtooth', 110);
     noise(t, 0.4, 'lowpass', 600, 0.1);
   },
+  // curtain rings dragged along the rod, and the cloth
+  curtain(open = true) {
+    if (!ac) return;
+    const t = ac.currentTime, n = open ? 5 : 3, gap = open ? 0.07 : 0.035;
+    for (let i = 0; i < n; i++) noise(t + i * gap + Math.random() * 0.02, 0.025, 'bandpass', 4200 + Math.random() * 900, 0.05, 6);
+    noise(t, open ? 0.45 : 0.22, 'bandpass', 1400, 0.07, 0.7);
+  },
+  // a fingertip tapping the glass from outside
+  glassTap(vol = 1) { if (!ac) return; const t = ac.currentTime; tone(t, 2300 + Math.random() * 300, 0.05, 0.05 * vol, 'triangle', 1900); noise(t, 0.02, 'highpass', 3000, 0.06 * vol); },
   page() { if (ac) noise(ac.currentTime, 0.08, 'highpass', 2500, 0.05); },
   // one heavy knock on a door
   knock1(vol = 1) { if (!ac) return; const t = ac.currentTime; noise(t, 0.12, 'lowpass', 180, 0.6 * vol); tone(t, 90, 0.15, 0.4 * vol, 'sine', 50); },

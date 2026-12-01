@@ -250,13 +250,16 @@ function startNight(G) {
     knockAt: plan.knock ? (lastEnd + 3) / len : null, knock: null, opened: null, scared: false, windT: 4, creakT: 9,
     lightsOff: Array.from({ length: HOUSES }, (_, i) => 0.3 + rng.next() * 0.45), squeakT: 0, rose: false,
     down: false, look: 1, visit: null, caught: null, black: null, gone: false,
+    curtOpen: false, curt: 0, upPrev: true, scareArmed: false, tapT: 0, hand: null,
+    // some nights it leaves its hands on your glass, for when you next open the curtain
+    handAt: G.night >= 2 && G.night < NIGHTS && Math.random() < 0.5 ? 0.15 + Math.random() * 0.4 : null,
   };
   setDrone(0.9);
   setRain(0.8);
   if (G.tut) return showCard(G, `NIGHT ${G.night}`, ['STAY INSIDE. DO NOT OPEN THE DOOR.']);
   showCard(G, `NIGHT ${G.night}`, [
     'STAY INSIDE. DO NOT OPEN THE DOOR.', '',
-    ...(G.touch ? ['HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.', '< > LOOK ALONG THE LAKE.', 'PIN MARKS A HOUSE ON YOUR MAP.'] : ['[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[LEFT] [RIGHT] LOOK ALONG THE LAKE', '[E] PIN A HOUSE ON YOUR MAP']),
+    ...(G.touch ? ['TAP THE CURTAIN TO OPEN IT.', 'HOLD THE GLASS TO WIPE IT.', 'IF IT SEES YOU, HIDE.', '< > LOOK ALONG THE LAKE.', 'PIN MARKS A HOUSE ON YOUR MAP.'] : ['[UP] OPEN THE CURTAIN', '[HOLD UP] WIPE THE GLASS', '[DOWN] HIDE  [UP] LOOK UP', '[LEFT] [RIGHT] LOOK ALONG THE LAKE', '[E] PIN A HOUSE ON YOUR MAP']),
   ]);
 }
 
@@ -591,10 +594,10 @@ export function update(G, dt, I) {
       'MORNING: RING THE BELL ON EACH COPY.',
       'A WRONG RING SENDS SOMEONE REAL IN.',
       'LISTEN: THEY BLAME EACH OTHER.',
-      '', ...(G.touch ? ['TAP THE STREET TO WALK.', 'TAP SOMEONE TO TALK.', 'NIGHT: HOLD THE GLASS TO WIPE IT.', 'NIGHT: < > LOOK, PIN MARKS A HOUSE.'] : [
+      '', ...(G.touch ? ['TAP THE STREET TO WALK.', 'TAP SOMEONE TO TALK.', 'NIGHT: TAP THE CURTAIN, HOLD THE GLASS.', 'NIGHT: < > LOOK, PIN MARKS A HOUSE.'] : [
         '[ARROWS] WALK  [E] GREET  [B] RING',
         '[N] NOTEBOOK  [M] MAP  [V] SOUND',
-        'NIGHT: [UP] WIPE  [DOWN] HIDE', '[<][>] LOOK  [E] PIN A HOUSE']),
+        'NIGHT: [UP] CURTAIN, HOLD TO WIPE', '[DOWN] HIDE  [<][>] LOOK  [E] PIN']),
     ], { maxT: 30 });
     return;
   }
@@ -1143,9 +1146,16 @@ function updateNight(G, dt, I) {
   S.look += Math.sign((S.down ? 0 : 1) - S.look) * Math.min(Math.abs((S.down ? 0 : 1) - S.look), dt * 3);
   // get down under the window, or look up again
   if (!S.knock) {
-    if (!S.down && I.pressed.has('down')) { S.down = true; sfx.page(); if (S.visit && !S.toldStay) { S.toldStay = true; narrate(G, 'STAY DOWN. WATCH THE LIGHT.', { dur: 3 }); } }
+    if (!S.down && I.pressed.has('down')) { S.down = true; if (S.curtOpen) { S.curtOpen = false; sfx.curtain(false); } else sfx.page(); if (S.visit && !S.toldStay) { S.toldStay = true; narrate(G, 'STAY DOWN. WATCH THE LIGHT.', { dur: 3 }); } }
     else if (S.down && I.pressed.has('up')) { S.down = false; sfx.page(); }
   }
+  // the curtain: shut until you open it, and it falls shut when you get down. A fresh press
+  // of UP (or a new touch on the glass) opens it; holding on wipes the glass behind.
+  const upNow = I.down.has('up') || I.pressed.has('up');
+  if (upNow && !S.upPrev && !S.down && !S.curtOpen && S.look > 0.95) openCurtain(G);
+  S.upPrev = upNow;
+  const ct = S.curtOpen ? 1 : 0;
+  S.curt += Math.sign(ct - S.curt) * Math.min(Math.abs(ct - S.curt), dt * (S.curtOpen ? 1.7 : 4));
   if (S.visit) return updateVisit(G, dt, I);
   // night 5: the lamp dies, and something presses its face to your glass
   if (S.scare) {
@@ -1183,9 +1193,15 @@ function updateNight(G, dt, I) {
   }
   if (G.night === NIGHTS && !S.scared && S.p >= 0.47 && !S.noticed) {
     S.scared = true;
-    S.scare = { t: 0 };
     setDrone(0, 0.25); // everything goes quiet
+    if (S.curtOpen && !S.down) S.scare = { t: 0 };
+    else { S.scareArmed = true; S.tapT = 1.2; } // curtain shut: it waits on the other side
   }
+  if (S.scareArmed) { // tap. tap. on the glass behind the curtain
+    S.tapT -= dt;
+    if (S.tapT <= 0) { sfx.glassTap(0.8); later(G, 0.32, () => sfx.glassTap(0.6)); S.tapT = 3 + Math.random() * 3; }
+  }
+  if (S.hand) S.hand.t += dt;
   // the moment it turned to look at you is over: now it comes to your window
   if (S.noticed && S.freeze <= 0 && !S.gone) {
     S.gone = true;
@@ -1196,7 +1212,7 @@ function updateNight(G, dt, I) {
     narrate(G, 'IT SAW ME. GET DOWN. [DOWN]', { dur: 3.5 });
   }
   // glass fogs up; wipe it with UP
-  const wiping = I.down.has('up') && !S.down;
+  const wiping = I.down.has('up') && !S.down && S.curt >= 1;
   if (wiping) {
     S.fogAmt = Math.max(0, S.fogAmt - dt * 0.9);
     S.squeakT -= dt;
@@ -1204,7 +1220,7 @@ function updateNight(G, dt, I) {
   } else S.fogAmt = Math.min(0.8, S.fogAmt + dt * 0.03);
   // look along the lake, left and right round the ring
   const pan = (I.down.has('right') ? 1 : 0) - (I.down.has('left') ? 1 : 0);
-  if (pan && !S.down && !S.scare) S.camX += pan * 75 * dt;
+  if (pan && !S.down && !S.scare && S.curt > 0.6) S.camX += pan * 75 * dt;
   // things out tonight: what they do makes noise wherever you're looking
   const T = nightT(S);
   for (const th of S.things) {
@@ -1224,7 +1240,7 @@ function updateNight(G, dt, I) {
   S.creakT -= dt;
   if (S.creakT <= 0) { S.creakT = 12 + Math.random() * 14; sfx.creak(); }
   // pin the house in the middle of the window on your map
-  if (I.pressed.has('e') && !S.down) pinHouse(G);
+  if (I.pressed.has('e') && !S.down) { if (S.curt > 0.6) pinHouse(G); else narrate(G, 'I CAN\'T SEE A THING. OPEN THE CURTAIN.', { dur: 2.5 }); }
   // a thing notices you if you wipe while it's in view
   const seen = thingsSeen(S).find((o) => o.visible && !o.at.rising);
   if (seen && wiping && S.fogAmt < 0.5 && !S.noticed && !S.scare) {
@@ -1242,6 +1258,20 @@ function updateNight(G, dt, I) {
   if (S.p >= 1) startMorning(G);
 }
 
+// Pull the curtain back. Whatever came to the glass while it was shut is there now.
+function openCurtain(G) {
+  const S = G.ns;
+  S.curtOpen = true;
+  sfx.curtain(true);
+  if (S.scareArmed) { S.scareArmed = false; S.scare = { t: SCARE.hit - 0.32 }; return; } // dark glass, two pale points, then the face
+  if (S.handAt !== null && S.p >= S.handAt && !S.hand && !S.visit) {
+    S.hand = { t: 0 };
+    S.handAt = null;
+    later(G, 0.3, () => { sfx.sting(); sfx.drip(0.6); });
+    later(G, 1.4, () => narrate(G, 'SOMETHING WAS AT MY WINDOW.', { dur: 3 }));
+  }
+}
+
 // It is coming to your window, or standing at it. The night holds still until it goes.
 function updateVisit(G, dt, I) {
   const S = G.ns, v = S.visit;
@@ -1254,6 +1284,8 @@ function updateVisit(G, dt, I) {
   S.fogAmt = Math.min(0.8, S.fogAmt + dt * 0.03);
   // standing in its window while it is at the glass: it sees you
   if (p.atGlass && !S.down) {
+    if (!S.curtOpen) sfx.curtain(true); // it sees your shape through the cloth, and the curtain is no help
+    S.curtOpen = true; S.curt = 1;
     S.caught = { t: 0, fromFloor: S.look < 0.5 };
     if (!S.caught.fromFloor) S.look = 1;
     S.fogAmt = 0.55;
@@ -1954,6 +1986,7 @@ function drawWindowView(ctx, G) {
     ctx.drawImage(sil, 0, 0);
   }
   void camX;
+  if (S.hand) drawHandprints(ctx, S.hand.t);
   // condensation on the glass
   ctx.fillStyle = `rgba(96,104,116,${S.fogAmt * 0.7})`;
   ctx.fillRect(WX, WY, WW, WH);
@@ -1976,6 +2009,7 @@ function drawWindowView(ctx, G) {
   ctx.fillRect(WX + WW, WY - 2, 2, WH + 4);
   ctx.fillRect(midX - 1, WY, 2, WH);
   ctx.fillRect(WX, midY - 1, WW, 2);
+  if (!S.caught) drawCurtain(ctx, G, coming);
   // the door, at right
   const DX = VW - 20;
   if (!G.noDoor && !S.caught) { // noDoor: the window alone, for recording scenes
@@ -1999,7 +2033,7 @@ function drawNightHud(ctx, G) {
   const hour = Math.floor(S.p * 6);
   drawText(ctx, `NIGHT ${G.night}  ${hour === 0 ? 12 : hour}:00AM`, 2, 2, '#8890b0');
   const alt = Math.floor(G.time / 4) % 2; // two hints, taking turns
-  let hint = S.down ? say2(G, '[UP] LOOK UP', null) : alt ? say2(G, '[<] [>] LOOK  [E] PIN', '< > LOOK ALONG THE LAKE') : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
+  let hint = S.down ? say2(G, '[UP] LOOK UP', null) : !S.curtOpen ? say2(G, '[UP] OPEN THE CURTAIN', 'TAP THE CURTAIN TO OPEN IT') : alt ? say2(G, '[<] [>] LOOK  [E] PIN', '< > LOOK ALONG THE LAKE') : say2(G, '[UP] WIPE  [DOWN] HIDE', 'HOLD THE GLASS TO WIPE IT'); // the rest have buttons
   if (S.knock && S.knock.t > 1.4) hint = say2(G, '[E] OPEN THE DOOR', 'SOMEONE IS AT THE DOOR');
   if (S.caught || (G.tut && G.touch && !S.knock)) hint = null; // the tips bar says it already
   if (hint && !G.noUi && !G.card) hintBar(ctx, G, hint, 'rgba(0,0,0,0.8)', S.knock ? '#e0a070' : '#9098b0');
@@ -2151,6 +2185,85 @@ function drawDoorway(ctx, G) {
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.fillRect(0, 0, 30, VH);
   ctx.fillRect(VW - 30, 0, 30, VH);
+}
+
+// The curtain, inside the room: two panels of heavy cloth on a rod. Shut, a sliver of
+// light shows down the middle, and anything pressed to the glass shows through as a shadow.
+const CURT = ['#22101a', '#3a1d24', '#4c2a32', '#5a343c'];
+function drawCurtain(ctx, G, coming) {
+  const S = G.ns, c = S.curt ?? 1;
+  const e = c * c * (3 - 2 * c);
+  const top = WY - 5, bot = WY + WH + 6, half = Math.round(WW / 2) + 6;
+  const w = Math.round(half + (10 - half) * e);
+  const sway = S.curtOpen ? 0 : Math.sin(G.time * 0.7) * 0.6; // it breathes a little in the draught
+  const panels = [[WX - 6, w, 1], [WX + WW + 6 - w, w, -1]];
+  for (const [x0, pw] of panels) {
+    const fold = Math.max(1.6, 5 * pw / half); // the folds bunch up as it opens
+    for (let i = 0; i < pw; i++) {
+      const k = Math.cos(((i + sway) / fold) * Math.PI);
+      ctx.fillStyle = CURT[k > 0.6 ? 3 : k > -0.1 ? 2 : k > -0.7 ? 1 : 0];
+      const b = bot + (Math.sin((x0 + i) * 1.7) > 0.5 ? 1 : 0);
+      ctx.fillRect(x0 + i, top, 1, b - top);
+      ctx.fillStyle = CURT[0];
+      ctx.fillRect(x0 + i, b - 2, 1, 2); // the hem
+    }
+  }
+  if (e < 0.98) { // the gap where they meet: dark, and a thread of light from outside
+    const gx = WX - 6 + w;
+    ctx.fillStyle = '#0c0608';
+    ctx.fillRect(gx - 1, top, 2, bot - top);
+    ctx.fillStyle = `rgba(150,160,190,${(0.4 * (1 - e) + 0.1).toFixed(2)})`;
+    ctx.fillRect(gx, top + 4, 1, bot - top - 10);
+  }
+  // shadows through the cloth
+  if (e < 0.9) {
+    ctx.save();
+    ctx.beginPath();
+    for (const [x0, pw] of panels) ctx.rect(x0, top, pw, bot - top);
+    ctx.clip();
+    ctx.globalAlpha = 0.55 * (1 - e);
+    if (coming) ctx.drawImage(silCanvas(), 0, 0); // it, growing, as it comes to the glass
+    if (S.scareArmed) { // a face, flat to the glass
+      ctx.globalAlpha = (0.4 + 0.08 * Math.sin(G.time * 2)) * (1 - e);
+      ctx.fillStyle = '#05030a';
+      const cx = WX + Math.round(WW / 2);
+      GLASS_FACE.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') ctx.fillRect(cx - 30 + i * 3, 10 + j * 3, 3, 3); });
+    }
+    ctx.restore();
+  }
+  // the rod and its ends
+  ctx.fillStyle = '#5a4630';
+  ctx.fillRect(WX - 9, top - 2, WW + 18, 2);
+  ctx.fillStyle = '#8a7048';
+  ctx.fillRect(WX - 11, top - 3, 3, 4);
+  ctx.fillRect(WX + WW + 8, top - 3, 3, 4);
+}
+
+// Two wet handprints on the outside of the glass, long-fingered, dripping. They fade.
+const HAND = [
+  '..x..x..x..',
+  '..x..x..x..',
+  '..x..x..x..',
+  'x.x..x..x..',
+  'x.x..x..x..',
+  'x.xx.xx.x..',
+  'xxxxxxxxx.x',
+  'xxxxxxxxxxx',
+  '.xxxxxxxxx.',
+  '.xxxxxxxx..',
+  '..xxxxxxx..',
+  '..xxxxxx...',
+];
+function drawHandprints(ctx, t) {
+  const a = t < 6 ? 0.55 : Math.max(0, 0.55 * (1 - (t - 6) / 4));
+  if (a <= 0) return;
+  const drip = Math.min(16, t * 5);
+  for (const [hx, hy, flip] of [[WX + 26, WY + 22, false], [WX + WW - 48, WY + 18, true]]) {
+    ctx.fillStyle = `rgba(178,196,186,${a.toFixed(2)})`;
+    HAND.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === 'x') ctx.fillRect(hx + (flip ? row.length - 1 - i : i) * 2, hy + j * 2, 2, 2); });
+    ctx.fillStyle = `rgba(178,196,186,${(a * 0.7).toFixed(2)})`;
+    for (const [dx, dl] of [[3, 1], [9, 0.6], [15, 0.85]]) ctx.fillRect(hx + (flip ? 21 - dx : dx), hy + 24, 1, Math.round(drip * dl));
+  }
 }
 
 // Night 5: the lamp dies, the glass goes black, two pale points... then the lamp snaps back on
