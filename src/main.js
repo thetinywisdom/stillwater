@@ -1,5 +1,5 @@
 import { createGame, update, draw, debug } from './game.js';
-import { initAudio, setMuted, isMuted, setDrone } from './audio.js';
+import { initAudio, setMuted, isMuted, setDrone, audioStream } from './audio.js';
 
 const canvas = document.getElementById('game');
 // The game is drawn at 192x120, but the canvas has twice the pixels so the notebook
@@ -62,6 +62,7 @@ window.stillwater = G; // handy for poking at in the console
 G.touch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'touch') G.touch = true; });
 window.stillwaterDebug = debug(G);
+window.stillwaterAudio = audioStream; // for recording clips
 
 function fit() {
   const box = canvas.parentElement;

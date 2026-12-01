@@ -302,3 +302,11 @@ export const sfx = {
     tone(t, 45, 1.5, 0.15, 'sine', 35);
   },
 };
+
+// A copy of everything you hear, as a stream: for recording clips of the game.
+export function audioStream() {
+  if (!ac) return null;
+  const d = ac.createMediaStreamDestination();
+  master.connect(d);
+  return d.stream;
+}

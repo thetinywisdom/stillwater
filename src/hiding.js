@@ -267,7 +267,7 @@ export function drawHiding(ctx, G, v, time) {
   ctx.save();
   if (p && p.shake) ctx.translate(0, 1);
   ctx.drawImage(R.base, 0, 0);
-  ctx.globalAlpha = p && p.dim ? 0.88 : 1;
+  ctx.globalAlpha = (p && p.dim ? 0.88 : 1) * (0.5 + 0.5 * (G.ns?.curt ?? 1)); // dimmer through a shut curtain
   ctx.drawImage(R.lit, 0, 0);
   ctx.globalAlpha = 1;
   if (p && p.there) ctx.drawImage(shadowMask(v.t * 0.5, p.dx, p.arms, p.grow, p.lean, p.tap, p.lone), 0, 0);
