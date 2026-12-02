@@ -145,24 +145,24 @@ function tab(g, s, x, y, alignRight, below = false) {
 // ---- one way round the book: ribbon bookmarks down its right edge, one for each part,
 // and a red X on the corner to close it. The same on every page and on the map.
 const RIBBONS = [
-  { view: 'page', col: '#b8443a', icon: ['..##...', '.####..', '..##...', '.####..', '######.', '######.', '.#..#..'] },
-  { view: 'map', col: '#4a8a5a', icon: ['#..#..#', '##.##.#', '#.#.#.#', '#..#..#', '#..#..#', '#..#..#', '.......'] },
-  { view: 'talk', col: '#3a6aa8', icon: ['.#####.', '#######', '#.#.#.#', '#######', '.#####.', '..#....', '.#.....'] },
-  { view: 'rules', col: '#c08a2a', icon: ['.#####.', '#.....#', '#.###.#', '#.....#', '#.###.#', '#.....#', '.#####.'] },
+  { view: 'page', col: '#b8443a', label: 'PEOPLE' },
+  { view: 'map', col: '#4a8a5a', label: 'MAP' },
+  { view: 'talk', col: '#3a6aa8', label: 'TALK' },
+  { view: 'rules', col: '#a8782a', label: 'RULES' },
 ];
-const RIB = { x: 338, y: 34, h: 22, gap: 4 };
+const RIB = { x: 340, y: 34, h: 17, gap: 4 };
 function drawRibbons(g, G) {
   const v = G.nb.view === 'me' ? 'map' : G.nb.view;
   G.nb.ribbons = [];
   RIBBONS.forEach((r, k) => {
-    const on = r.view === v, y = RIB.y + k * (RIB.h + RIB.gap), w = on ? 26 : 20, x = RIB.x + (on ? 0 : 2);
+    const on = r.view === v, y = RIB.y + k * (RIB.h + RIB.gap), w = on ? 38 : 33, x = RIB.x + (on ? 0 : 2);
     for (let j = 0; j < RIB.h; j++) { // a ribbon with a swallowtail end
-      const notch = Math.max(0, 5 - Math.abs(j - (RIB.h - 1) / 2) * 1.2);
+      const notch = Math.max(0, 4 - Math.abs(j - (RIB.h - 1) / 2));
       R(g, x, y + j, Math.round(w - notch), 1, j === RIB.h - 1 ? 'rgba(0,0,0,0.35)' : r.col);
     }
     R(g, x, y, w - 4, 1, 'rgba(255,255,255,0.25)');
     if (!on) R(g, x, y, 2, RIB.h, 'rgba(0,0,0,0.25)'); // tucked under the page
-    r.icon.forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') R(g, x + 5 + i, y + 7 + j, 1, 1, on ? '#fff8e8' : '#f0e4d0'); }));
+    T(g, r.label, x + 5, y + 6, on ? '#fff8e8' : '#ecdcc4');
     G.nb.ribbons.push([r.view, [x, y, w, RIB.h]]);
   });
   // close
