@@ -498,11 +498,12 @@ function drawRules(ctx, G) {
 
 // ---------------------------------------------------------------- the map
 
-// A folded paper map of the lake, kept in the back of the book. The paper, forest and
-// lake are drawn once per town; the polaroids and marks go on top every frame.
-const MX = 30, MY = 12, MW = 324, MH = 214;
+// A paper map of the lake, pasted across both pages of the book so the ribbons and the X
+// sit where they do on every other page. The paper, forest and lake are drawn once per
+// town; the polaroids and marks go on top every frame.
+const MX = 46, MY = 26, MW = 292, MH = 188;
 const MCX = MX + MW / 2, MCY = MY + MH / 2 + 4;
-const ringPos = (i, RX = 118, RY = 70) => { const an = -Math.PI / 2 + (i / 9) * Math.PI * 2; return [Math.round(MCX + Math.cos(an) * RX), Math.round(MCY + Math.sin(an) * RY)]; };
+const ringPos = (i, RX = 118, RY = 66) => { const an = -Math.PI / 2 + (i / 9) * Math.PI * 2; return [Math.round(MCX + Math.cos(an) * RX), Math.round(MCY + Math.sin(an) * RY)]; };
 let MAP_BG = null, MAP_KEY = '';
 const HOUSE_PICS = new Map();
 
@@ -513,7 +514,7 @@ function mapBackground() {
   MAP_KEY = key;
   HOUSE_PICS.clear();
   const c = canvas(NW, NH), g = c.getContext('2d');
-  R(g, MX + 3, MY + 3, MW, MH, 'rgba(0,0,0,0.35)');
+  R(g, 40, 22, 304, 196, '#6a4a32'); // the book it's pasted into
   R(g, MX, MY, MW, MH, '#ece4ca');
   R(g, MX + 6, MY + 6, MW - 12, MH - 12, '#dcdcb6');
   const cx = MCX, cy = MCY;
@@ -550,14 +551,9 @@ function mapBackground() {
   // the title
   R(g, MX + 10, MY + 10, 74, 22, '#ece4ca'); R(g, MX + 10, MY + 10, 74, 1, INK); R(g, MX + 10, MY + 31, 74, 1, INK); R(g, MX + 10, MY + 10, 1, 22, INK); R(g, MX + 83, MY + 10, 1, 22, INK);
   T(g, 'STILLWATER', MX + 14, MY + 14, INK); T(g, 'TOWN AND LAKE', MX + 14, MY + 23, FAINT);
-  // the folds: no lines, just how light falls on creased paper
-  for (let x = MX; x < MX + MW; x++) {
-    const u = (x - MX) / (MW / 3), k = u - Math.floor(u), panel = Math.floor(u);
-    const v = panel === 1 ? 0.07 * (1 - k) ** 3 : 0.07 * k ** 3;
-    if (v > 0.004) R(g, x, MY, 1, MH, `rgba(70,55,30,${v.toFixed(3)})`);
-    const lt = panel === 1 ? 0.06 * k ** 4 : 0;
-    if (lt > 0.004) R(g, x, MY, 1, MH, `rgba(255,252,240,${lt.toFixed(3)})`);
-  }
+  // the book's gutter runs down the middle of the map
+  for (let k = 0; k < 8; k++) R(g, MCX - 4 + k, MY, 1, MH, `rgba(40,28,16,${(0.16 * (1 - Math.abs(k - 3.5) / 4)).toFixed(3)})`);
+  R(g, MCX, MY, 1, MH, 'rgba(40,28,16,0.22)');
   for (let y = MY; y < MY + MH; y++) {
     const dy = (y - (MY + MH / 2)) / (MH / 2);
     const v = dy < 0 ? 0.05 * (1 + dy) ** 4 : 0, lt = dy > 0 ? 0.05 * (1 - dy) ** 4 : 0;
