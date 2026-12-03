@@ -204,11 +204,11 @@ function startDusk(G) {
   G.argueAt = 18 + G.rng.next() * 18;
   // the real ones you saved come back up out of the lake
   const back = G.neighbours.filter((n) => n.state === 'found' && n.foundOn === G.night - 1);
-  for (const n of back) {
+  back.forEach((n, i) => {
     n.returning = true;
-    n.rise = { t: null };
+    n.rise = { t: null, near: true, k: i }; // they come up out of the water in front of you, then walk home
     n.back = G.night;
-  }
+  });
   for (const n of back) n.clue = lakeClue(G, n, G.rng);
   resetPositions(G);
   setDrone(0.5);
@@ -786,13 +786,15 @@ function stepLake(G, dt) {
     if (n.rise) {
       const R = n.rise;
       if (R.t === null) {
-        // wait until you're near enough to see it, or a while has passed
-        if (Math.abs(wdx(P.x, n.spotX)) < 80 || G.t > 20 || G.mode === 'ending') {
+        // at dusk: right in front of you, once the card is gone, one after another.
+        // At the end: where they live, when you come near or after a while.
+        const go = R.near ? !G.card && G.t > 1 + R.k * 1.5 : Math.abs(wdx(P.x, n.spotX)) < 80 || G.t > 20 || G.mode === 'ending';
+        if (go) {
           R.t = 0;
           n.state = 'real';
           n.tells = new Set();
           n.fake = null;
-          n.x = n.spotX;
+          n.x = R.near ? wrapX(P.x + (R.k % 2 ? -1 : 1) * (28 + R.k * 10)) : n.spotX;
           n.yOff = 16;
           n.facing = 'up';
           sfx.splash();
@@ -806,7 +808,13 @@ function stepLake(G, dt) {
       n.moving = true;
       n.walkT += dt;
       n.soakT = 8;
-      if (k >= 1) { n.rise = null; n.moving = false; n.facing = 'down'; n.yOff = 0; n.returning = false; }
+      if (k >= 1 && R.near) { // up and out: now home, dripping all the way
+        const d = wdx(n.spotX, n.x);
+        n.yOff = 0;
+        n.facing = d > 0 ? 'right' : 'left';
+        n.x = wrapX(n.x + Math.sign(d) * Math.min(Math.abs(d), 22 * dt));
+        if (Math.abs(d) < 1) { n.rise = null; n.moving = false; n.facing = 'down'; n.returning = false; }
+      } else if (k >= 1) { n.rise = null; n.moving = false; n.facing = 'down'; n.yOff = 0; n.returning = false; }
     }
     if (n.soakT > 0) {
       n.soakT -= dt;
@@ -2011,17 +2019,10 @@ function drawWindowView(ctx, G) {
   ctx.fillRect(WX, midY - 1, WW, 2);
   if (!S.caught) drawCurtain(ctx, G, coming);
   // the door, at right
+  // the door is out of sight, off to the right: you only hear it
   const DX = VW - 20;
-  if (!G.noDoor && !S.caught) { // noDoor: the window alone, for recording scenes
-    ctx.fillStyle = '#20160f';
-    ctx.fillRect(DX, 34, 18, VH - 34);
-    ctx.fillStyle = '#7a6a40';
-    ctx.fillRect(DX + 2, 74, 1, 2);
-  }
   if (S.knock && S.knock.t > 1.4) {
     const shake = (S.knock.t % 1.8 < 0.9 && Math.floor(S.knock.t * 12) % 2) ? 1 : 0;
-    ctx.fillStyle = '#2c1e14';
-    ctx.fillRect(DX + shake, 34, 18, VH - 34);
     drawText(ctx, 'KNOCK', DX - 4 - (shake ? 1 : 0), 26, '#c8b8a0');
   }
 }
