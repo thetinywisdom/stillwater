@@ -57,7 +57,7 @@ const params = new URLSearchParams(location.search);
 const seed = params.has('seed') ? Number(params.get('seed')) : null;
 const speed = Number(params.get('speed') || 1); // ?speed=4 for testing
 const G = createGame(seed);
-G.titleStyle = Number(params.get('title') || 0); // ?title=N: one of the title screens on trial (titles.js)
+G.titleStyle = params.has('title') ? Number(params.get('title')) : 19; // the tentacles title; ?title=N tries another (titles.js), 0 the old tape cover
 window.stillwater = G; // handy for poking at in the console
 // touch screens get tap controls and pixel buttons (see touchui.js)
 G.touch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
