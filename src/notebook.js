@@ -123,7 +123,7 @@ export function drawNotebook(ctx, G) {
   ctx.restore();
 }
 
-function spread(g) {
+export function spread(g) {
   R(g, 40, 22, 304, 196, '#6a4a32');
   R(g, 46, 26, 145, 188, '#e6dcc2'); R(g, 193, 26, 145, 188, '#e9dfc6');
   R(g, 189, 26, 6, 188, 'rgba(0,0,0,0.12)');
@@ -175,7 +175,7 @@ function drawRibbons(g, G) {
 // ---- polaroids
 
 // A line-up photo: them against a striped wall, a dashed red line at the height you noted.
-function linePhoto(g, x, y, look, noted, k, old, label) {
+export function linePhoto(g, x, y, look, noted, k, old, label) {
   const iw = 15 * k, ih = 21 * k;
   R(g, x + 2, y + 2, iw + 6, ih + 14, 'rgba(0,0,0,0.3)');
   R(g, x, y, iw + 6, ih + 14, old ? '#ece4d0' : '#f6f4ee');
@@ -195,7 +195,7 @@ function linePhoto(g, x, y, look, noted, k, old, label) {
 // A rubber stamp: a solid block of ink with the letters left as paper, so it reads on
 // any photo. Worn at the edges, and tilted the pixel-art way (whole pixels, no blur).
 const STAMPS = new Map();
-function rubber(g, text, col, cx, cy, tilt, bottom = false) {
+export function rubber(g, text, col, cx, cy, tilt, bottom = false) {
   const key = `${text}|${col}|${tilt}`;
   let dst = STAMPS.get(key);
   if (!dst) {
@@ -507,7 +507,7 @@ const ringPos = (i, RX = 118, RY = 66) => { const an = -Math.PI / 2 + (i / 9) * 
 let MAP_BG = null, MAP_KEY = '';
 const HOUSE_PICS = new Map();
 
-function mapBackground() {
+export function mapBackground() {
   const st = streetWindows();
   const key = st.map((h) => `${h.type}${h.seed}`).join();
   if (MAP_BG && MAP_KEY === key) return MAP_BG;

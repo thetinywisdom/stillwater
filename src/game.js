@@ -1,6 +1,7 @@
 // Stillwater: the game state machine. title -> (dusk -> night -> morning) x5 -> ending
 import { saveRun, readSave, clearSave, applySave } from './save.js';
 import { titleArt } from './titleart.js';
+import { drawTitleStyle, stepTitleStyle, TITLE_COUNT } from './titles.js';
 import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock, arrow, arrowAt } from './tutorial.js';
 import { makeRng } from './rng.js';
 import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText, tinyWidth } from './font.js';
@@ -82,6 +83,7 @@ const fogX = (G) => (ev(G, 'fog') ? 1.8 : 1);
 
 function newRun(G, seed) {
   G.seed = seed;
+  G.tns = null;
   G.rng = makeRng(seed);
   G.night = 1;
   buildStreet(G.rng);
@@ -606,6 +608,7 @@ export function update(G, dt, I) {
   }
   if (G.mode === 'title' && !G.card) {
     G.t += dt;
+    if (G.titleStyle > 0 && G.titleStyle <= TITLE_COUNT) stepTitleStyle(G, dt, TITLE_KIT);
     const items = titleItems(G);
     const was = G.menu;
     if (I.pressed.has('up')) G.menu = Math.max(0, G.menu - 1);
@@ -2488,7 +2491,64 @@ function drawTitleMenu(ctx, G, cx, y, o = {}) {
   });
 }
 
+// What the title screens (titles.js) borrow from the game: its scenes, drawn from the game's own code.
+function titleNs(G) {
+  if (G.tns) return G.tns;
+  const rng = makeRng(11);
+  const v = G.neighbours.find((n) => n.home >= 3 && n.home <= 5) || G.neighbours[0];
+  const th = planThing(G, v, 0, new Set([v.home]), rng);
+  const camX = camRange()[0];
+  G.tns = {
+    victims: [v], things: [th], len: th.end + 4, camX, cam0: camX, p: 0, fogAmt: 0.12, wipeSeen: 0, noticed: false, freeze: 0,
+    knock: null, lightsOff: Array(HOUSES).fill(2), down: false, look: 1, visit: null, caught: null, scare: null,
+    curtOpen: true, curt: 1, scareArmed: false, hand: null,
+  };
+  return G.tns;
+}
+const MOODS = {
+  dusk: (G, p) => ({ mood: `rgb(${Math.round(205 - p * 85)},${Math.round(178 - p * 68)},${Math.round(196 - p * 56)})`, light: 1 - p * 0.8, tint: 'dusk', dark: p * 0.5, lamp: p > 0.35 ? 1 : 0, fog: 0.5 + p * 0.6, windows: windowsFor(G, p, 'dusk') }),
+  night: (G) => ({ mood: 'rgb(96,104,140)', light: 0.14, tint: 'dusk', dark: 0.62, lamp: 1, fog: 1.2, windows: windowsFor(G, 1, 'ending') }),
+  morning: (G) => ({ mood: 'rgb(210,212,220)', light: 0.85, tint: 'morning', dark: 0, lamp: 0, fog: 0.5, windows: windowsFor(G, 1, 'morning') }),
+  hollow: (G) => ({ mood: 'rgb(100,108,136)', light: 0.25, tint: 'dusk', dark: 0.5, lamp: 0, fog: 2.4, windows: windowsFor(G, 1, 'ending') }),
+};
+const TITLE_KIT = {
+  VW, VH, WX, WY, WW, WH, FOOT, GROUND, LAKE_Y, HOUSES, WORLD_W, houseX, houseW, doorX, wrapX, wdx,
+  mood: (G, name, p = 1) => MOODS[name](G, p),
+  // the street, from camX, without you in it unless asked
+  street(ctx, G, camX, o) {
+    const c = G.camX; G.camX = camX;
+    drawStreetScene(ctx, G, { drawPlayer: false, ...o });
+    G.camX = c;
+  },
+  people: (G) => living(G),
+  stepPeople(G, dt, camX, stare = false) {
+    for (const n of living(G)) updateNeighbour(n, { dt, t: G.t, playerX: camX + VW / 2, camX, stare, rng: G.rng });
+  },
+  // the night from your window: one thing comes up and walks to a door; the view follows it
+  night: (G) => titleNs(G),
+  stepNight(G, dt, speed = 1, follow = true) {
+    const S = titleNs(G);
+    S.p = ((S.p * S.len + dt * speed) % S.len) / S.len;
+    const o = thingsSeen(S)[0];
+    if (follow && o) {
+      const [lo, hi] = camRange();
+      const want = Math.max(lo, Math.min(hi, o.at.x - WX - WW / 2));
+      S.camX += (want - S.camX) * Math.min(1, dt * 0.8);
+    }
+    return o;
+  },
+  windowView(ctx, G) { const s = G.ns; G.ns = titleNs(G); drawWindowView(ctx, G); G.ns = s; },
+  glassFace: (ctx, G, k) => drawGlassFace(ctx, G, k),
+  SCARE,
+  tentacle,
+  room: drawRoom,
+  menu: (ctx, G, cx, y, o) => drawTitleMenu(ctx, G, cx, y, o),
+  footer(ctx, G, col = '#4a5464', y = VH - 7) { drawTextCentered(ctx, say2(G, '[ENTER] GO   [V] SOUND   [H] HELP', 'BEST WITH HEADPHONES'), VW / 2, y, col); },
+  say2: (G, a, b) => say2(G, a, b),
+};
+
 function drawTitle(ctx, G) {
+  if (G.titleStyle > 0 && G.titleStyle <= TITLE_COUNT) { drawTitleStyle(ctx, G, TITLE_KIT); return; }
   // the tape's cover, as if played off the tape
   ctx.save();
   ctx.scale(0.5, 0.5);
@@ -2520,6 +2580,7 @@ export function debug(G) {
     setNight: (n) => { G.night = n; },
     home: () => { G.player.x = doorX(0); },
     doors: () => [...Array(HOUSES).keys()].map((i) => doorX(i)),
+    title: (n) => { G.titleStyle = n; G.mode = 'title'; G.t = 0; G.tns = null; G.saved = undefined; },
     finale: (t = 0) => { if (G.mode !== 'ending') startEnding(G, 'clear'); G.ending = 'finale'; G.t = t; G.card = null; },
   };
 }

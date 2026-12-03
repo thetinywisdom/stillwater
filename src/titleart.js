@@ -76,7 +76,7 @@ function door(g) {
   return { dx, dw, dy, ly };
 }
 // STILL over WATER, in red block letters with a dark shadow, centred on cx
-function redTitle(g, cx, y, s) {
+export function redTitle(g, cx, y, s) {
   const gap = Math.round(s * 1.4), sh = Math.max(1, Math.round(s / 2));
   ['STILL', 'WATER'].forEach((t, i) => {
     const ty = y + i * (5 * s + gap), tx = Math.round(cx - (t.length * 4 * s - s) / 2);
