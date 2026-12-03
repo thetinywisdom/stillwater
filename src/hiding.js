@@ -267,10 +267,11 @@ export function drawHiding(ctx, G, v, time) {
   ctx.save();
   if (p && p.shake) ctx.translate(0, 1);
   ctx.drawImage(R.base, 0, 0);
-  ctx.globalAlpha = (p && p.dim ? 0.88 : 1) * (0.5 + 0.5 * (G.ns?.curt ?? 1)); // dimmer through a shut curtain
+  const open = G.ns?.curt ?? 1; // a shut curtain lets no light in at all
+  ctx.globalAlpha = (p && p.dim ? 0.88 : 1) * open;
   ctx.drawImage(R.lit, 0, 0);
   ctx.globalAlpha = 1;
-  if (p && p.there) ctx.drawImage(shadowMask(v.t * 0.5, p.dx, p.arms, p.grow, p.lean, p.tap, p.lone), 0, 0);
+  if (p && p.there && open > 0.05) ctx.drawImage(shadowMask(v.t * 0.5, p.dx, p.arms, p.grow, p.lean, p.tap, p.lone), 0, 0);
   ctx.drawImage(R.vig, 0, 0);
   ctx.restore();
 }

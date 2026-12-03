@@ -3,7 +3,7 @@ import { saveRun, readSave, clearSave, applySave } from './save.js';
 import { titleArt } from './titleart.js';
 import { startTutorial, endTutorial, updateTutorial, drawTutorial, tutHoldsClock, arrow, arrowAt } from './tutorial.js';
 import { makeRng } from './rng.js';
-import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText } from './font.js';
+import { drawText, drawTextCentered, textWidth, wrap, setProperNouns, drawTinyText, tinyWidth } from './font.js';
 import {
   VW, VH, WORLD_W, FOOT, LAKE_Y, GROUND, HOUSES, doorX, houseX, houseW, houseDoor, buildStreet, paintStreet, wrapX, wdx, setRun,
   drawSky, drawHills, drawHouses, drawStreet, drawLake, drawLampPosts, drawLights, shadeLayer, makeFog, drawFog,
@@ -153,7 +153,11 @@ function typeNarration(G, dt) {
 // Speech types out a letter at a time; dur is how long it stays once typed.
 const TYPE_CPS = 28;
 function say(G, who, text, delay = 0, dur = 2.6) {
-  G.bubbles = G.bubbles.filter((b) => b.who !== who);
+  // one neighbour talks at a time: when this line starts, whatever another neighbour (or this
+  // one) was still saying ends. Lines queued for later than this one are dropped.
+  const at = G.time + delay;
+  G.bubbles = G.bubbles.filter((b) => !(b.who === who && b.from >= at));
+  for (const b of G.bubbles) if ((b.who !== 'player' && who !== 'player') || b.who === who) b.until = Math.min(b.until, at);
   const voice = who === 'player' ? PLAYER_VOICE : G.neighbours[who].voice || 520;
   G.bubbles.push({ who, text, voice, shown: 0, from: G.time + delay, until: G.time + delay + text.length / TYPE_CPS + dur });
 }
@@ -1145,7 +1149,7 @@ function updateNight(G, dt, I) {
   S.look += Math.sign((S.down ? 0 : 1) - S.look) * Math.min(Math.abs((S.down ? 0 : 1) - S.look), dt * 3);
   // get down under the window, or look up again
   if (!S.knock) {
-    if (!S.down && I.pressed.has('down')) { S.down = true; if (S.curtOpen) { S.curtOpen = false; sfx.curtain(false); } else sfx.page(); if (S.visit && !S.toldStay) { S.toldStay = true; narrate(G, 'STAY DOWN. WATCH THE LIGHT.', { dur: 3 }); } }
+    if (!S.down && I.pressed.has('down')) { S.down = true; if (S.curtOpen) { S.curtOpen = false; sfx.curtain(false); } else sfx.page(); if (S.visit && !S.toldStay) { S.toldStay = true; narrate(G, 'STAY DOWN. LISTEN.', { dur: 3 }); } }
     else if (S.down && I.pressed.has('up')) { S.down = false; sfx.page(); }
   }
   // the curtain: shut until you open it, and it falls shut when you get down. A fresh press
@@ -1786,9 +1790,11 @@ function drawBubbles(ctx, G) {
     }
     const sx = Math.round(screenX(G, x));
     if (sx < 0 || sx >= VW) continue;
-    const lines = wrap(b.text, 20);
-    const w = Math.max(...lines.map((l) => textWidth(l))) + 4;
-    const bh = lines.length * 6 + 3;
+    if (b.who !== 'player' && Math.abs(wdx(x, G.player.x)) > 90) { b.until = G.time; continue; } // walked off: it's over
+    // small handwriting, in half pixels like the notebook, so a line never fills the street
+    const lines = wrap(b.text, 26);
+    const w = Math.ceil((Math.max(...lines.map((l) => tinyWidth(l))) + 6) / 2);
+    const bh = Math.ceil((lines.length * 6 + 4) / 2);
     const head = foot - h - 2;
     items.push({ b, sx, head, lines, w, h: bh, x: Math.round(sx - w / 2), y: head - 3 - bh });
   }
@@ -1820,10 +1826,13 @@ function drawBubbles(ctx, G) {
     ctx.fillRect(q.x, q.y, q.w, q.h);
     // only what's been typed so far (the box is sized for the whole line, so it doesn't jump)
     let left = q.b.shown;
+    ctx.save();
+    ctx.scale(0.5, 0.5);
     q.lines.forEach((l, i) => {
-      if (left > 0) drawText(ctx, l.slice(0, left), q.x + 2, q.y + 2 + i * 6, '#24202a');
+      if (left > 0) drawTinyText(ctx, l.slice(0, left), q.x * 2 + 3, q.y * 2 + 3 + i * 6, '#24202a');
       left -= l.length + 1;
     });
+    ctx.restore();
   }
 }
 
